@@ -13,6 +13,7 @@ from flask import Blueprint, abort, current_app, jsonify, redirect, request, Res
 
 from .investigations import actor, checked_case, visible
 from .store import database
+from .targets import asset_home
 
 experiments = Blueprint("experiments", __name__)
 
@@ -21,11 +22,15 @@ def engine(root, target, plan=None, *, still_running=None, **options):
     job = dict(
         action="analyze" if plan is None else "execute",
         target=target,
+        asset_home=str(asset_home(root)),
         plan=plan,
         python=sys.executable,
     )
     job.update(options)
     executable = root / "target/release/nudge-engine"
+    observer = root / ".nudge/bin/nudge-experiment"
+    if job["action"] in {"analyze", "execute"} and observer.is_file():
+        executable = observer
     with subprocess.Popen(
         [str(executable)],
         cwd=root,

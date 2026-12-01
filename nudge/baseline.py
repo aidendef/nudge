@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 
 from .store import database, register
-from .targets import load_target
+from .targets import asset_home, load_target
 
 
 def baseline(root, manifest):
@@ -20,7 +20,7 @@ def baseline(root, manifest):
                 "--quiet",
                 "--no-checkout",
                 "--",
-                str(root / target["path"]),
+                str(asset_home(root) / target["path"]),
                 folder,
             ],
             check=True,

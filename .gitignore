@@ -5,8 +5,8 @@ __pycache__/
 .nudge/
 *.egg-info/
 build/
-mock/backend/flask/
+/mock/
 /target/
-/mock/sre/prometheus/
+/targets/
 .pytest_cache/
 .nudge-pilot-keys/

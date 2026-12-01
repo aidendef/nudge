@@ -5,7 +5,10 @@ services:
       dockerfile: deploy/Dockerfile
     ports:
       - "127.0.0.1:8876:8765"
+    environment:
+      NUDGE_ASSET_HOME: /assets
     volumes:
+      - "${NUDGE_ASSET_HOME:?set NUDGE_ASSET_HOME to the asset directory}:/assets:ro"
       - pilot-data:/app/.nudge
     read_only: true
     tmpfs:

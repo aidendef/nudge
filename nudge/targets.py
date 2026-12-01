@@ -1,7 +1,12 @@
+import os
 import re
 import subprocess
 import tomllib
 from pathlib import Path
+
+
+def asset_home(root):
+    return Path(os.environ.get("NUDGE_ASSET_HOME", root / ".nudge/assets")).resolve()
 
 
 def git(repo, *args):
@@ -23,8 +28,11 @@ def load_target(root, manifest):
         if not isinstance(target[field], str):
             raise ValueError(f"{field}: 문자열이 필요합니다.")
 
-    path = Path("mock", target["team"], target["project"])
-    repo = root / path
+    path = Path("repositories", target["team"], target["project"])
+    legacy = Path("mock", target["team"], target["project"])
+    if target.get("path") == legacy.as_posix():
+        path = legacy
+    repo = asset_home(root) / path
     if target.get("path") != path.as_posix() or repo.resolve() != repo:
         raise ValueError(f"path: {path} 안의 독립 저장소가 필요합니다.")
     if (

@@ -11,7 +11,7 @@ from flask import (
 )
 
 from .store import database
-from .targets import git
+from .targets import asset_home, git
 
 workspace = Blueprint("workspace", __name__)
 METHODS = {"interview": "인터뷰", "request": "직접 요청", "discovery": "자산에서 발견"}
@@ -241,7 +241,7 @@ def asset(number):
         row["body"].partition("\t")[2] == path for row in registered
     ):
         abort(404)
-    repo = root / target["path"]
+    repo = asset_home(root) / target["path"]
     ref = f"{case['revision']}:{path}"
     if (
         git(repo, "cat-file", "-t", ref) != "blob"

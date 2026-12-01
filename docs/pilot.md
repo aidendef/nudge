@@ -2,10 +2,32 @@
 
 ## 직접 열기
 
-macOS Apple Silicon 또는 Linux amd64/arm64에서 Git, curl, shasum, uv, Rust와 Cargo를 준비한다. 저장소 루트에서 다음 명령을 실행하면 두 예제의 기준 버전과 검사 도구를 준비하고 로컬 검토자 화면을 연다.
+Git, uv, Rust와 Cargo를 준비한다. 공유 워크스페이스 관리자는 회사 자산을 보관할 외부 디렉터리를 정한다. 로컬 HTML 보고서만 사용할 때는 이 과정이 필요 없다.
 
 ```sh
-./scripts/pilot.sh
+export NUDGE_ASSET_HOME="$HOME/nudge-assets"
+mkdir -p "$NUDGE_ASSET_HOME/repositories"
+./scripts/pilot.sh --open-scope acme
+```
+
+새 워크스페이스의 프로젝트 목록은 비어 있다. 다른 터미널에서 같은 환경변수를 설정하고, 제품 저장소 루트에서 다음 순서로 프로젝트를 등록한다.
+
+1. 관리자가 검토한 저장소를 `$NUDGE_ASSET_HOME/repositories/<팀>/<프로젝트>`에 복제한다.
+2. 외부 디렉터리에 TOML 등록 파일을 작성한다. 아래 예에서 회사·조직·팀, origin URL, 커밋, 실제 경로 및 테스트 명령을 해당 프로젝트에 맞춘다. 커밋은 복제한 디렉터리에서 `git rev-parse HEAD`로 확인한다.
+3. `.venv/bin/nudge register "$NUDGE_ASSET_HOME/project.toml"`을 실행하고 화면을 새로 고친다.
+
+```toml
+company = "acme"
+organization = "engineering"
+team = "backend"
+project = "search"
+path = "repositories/backend/search"
+source = "https://github.com/acme/search.git"
+commit = "<git rev-parse HEAD 출력>"
+allowed_paths = ["src/search"]
+data = ["tests/search"]
+replay = ["python", "-m", "pytest", "-q", "tests/search"]
+check = ["python", "-m", "pytest", "-q"]
 ```
 
 워크스페이스에서 프로젝트를 선택한다. **자산 조사**는 입력 없이 시작하며 허용 자산 목록과 기준 측정에서 첫 실험안을 자동으로 작성한다. **인터뷰 시작**은 최근 사례에 대한 질문을 남긴다. **직접 요청**은 입력한 요청을 조사 제목으로 보존한다. 근거 파일은 등록된 커밋에서 읽고, 사람이 입력한 설명에는 작성자와 진술 표시가 붙는다.
@@ -34,7 +56,7 @@ macOS Apple Silicon 또는 Linux amd64/arm64에서 Git, curl, shasum, uv, Rust�
 
 ### 컨테이너 배포
 
-Linux 사내 서버에서 `docker compose up -d --build`를 실행한다. 같은 서버의 HTTPS 프록시는 `127.0.0.1:8876`으로 전달한다. `docker compose exec nudge nudge invite <개인ID> nudge/engineering/backend --role member`로 팀원을 초대한다. 레지스트리와 채택된 작업본은 Compose의 pilot-data 볼륨에 남는다. 재배포할 때도 같은 프로젝트 이름과 볼륨을 사용한다.
+Linux 사내 서버에서 `NUDGE_ASSET_HOME`을 실제 자산 디렉터리의 절대 경로로 설정한 뒤 `docker compose up -d --build`를 실행한다. 컨테이너가 읽을 수 있도록 마운트한 뒤 `docker compose exec nudge nudge register /assets/project.toml`로 등록한다. 같은 서버의 HTTPS 프록시는 `127.0.0.1:8876`으로 전달한다. `docker compose exec nudge nudge invite <개인ID> nudge/engineering/backend --role member`로 팀원을 초대한다. 레지스트리와 채택된 작업본은 Compose의 pilot-data 볼륨에 남는다. 재배포할 때도 같은 프로젝트 이름과 볼륨을 사용한다.
 
 ## AI 에이전트에서 시작하기
 
@@ -59,4 +81,4 @@ PATH="$PWD/.venv/bin:$PATH" .venv/bin/python -m pytest -q tests
 .venv/bin/nudge reproduce 3
 ```
 
-재현 명령의 숫자는 웹에 표시된 실험 번호로 바꾼다. 등록된 백엔드에서는 동일 응답 해시·SQL 횟수와 메모리 표본, SRE에서는 합성 장애의 발생·회복 구간과 기존 규칙 테스트를 확인한다. 두 관측기는 해당 예제에 맞춰 제공된다. 다른 저장소도 자산과 근거를 조사할 수 있고, 적용할 관측기가 없으면 추가 측정 상태가 된다.
+재현 명령의 숫자는 웹에 표시된 실험 번호로 바꾼다. 관리자가 신뢰하는 실험 실행 파일을 서버의 `.nudge/bin/nudge-experiment`에 설치하면 해당 관측기를 사용할 수 있다. 등록된 관측기가 없는 프로젝트에서는 자산을 조사하고 필요한 추가 측정을 기록한다.
