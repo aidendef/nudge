@@ -169,8 +169,9 @@ print(json.dumps(action))
         else:
             # Candidate, then the round-one strategy with the reason it was approved, then the initial one.
             assert [entry["id"] for entry in chain] == [candidate, approved_first["id"], first["id"]]
-            approval = chain[1].pop("approval")
-            assert chain[1] == dict(approved_first, approval=None)
+            approval = chain[1]["approval"]
+            assert chain[1] == dict(approved_first, approval=approval)
+            assert set(approval) == {"review", "evaluation", "reason"}
             assert approval["reason"] == "inspected round 1 paired results"
             assert approval["evaluation"] == downloads[0][1]
             parent_line = (f"부모 #{approved_first['id']} · SHA256 {approved_first['sha256']} · "
@@ -255,3 +256,39 @@ print(json.dumps(action))
 ])
 def test_recovered_case_needs_predicted_check_change(expected, old, new, changed):
     assert check_selection_changed(expected, old, new) is changed
+
+
+def test_lineage_refuses_records_from_another_team(tmp_path):
+    from nudge.store import database
+    scopes = ("example/engineering/backend", "example/engineering/platform")
+    for scope in scopes:
+        file = tmp_path / "baseline"
+        file.write_text("baseline for " + scope)
+        initialize(tmp_path, scope, file)
+    with database(tmp_path) as db:
+        ours, theirs = (db.execute("SELECT strategy_id FROM active_strategies WHERE scope=?",
+                                   (scope,)).fetchone()[0] for scope in scopes)
+        assert lineage(db, ours) == [{"id": ours, "sha256": hashlib.sha256(
+            b"baseline for example/engineering/backend").hexdigest(), "source": None, "approval": None}]
+        # A child that claims another team's strategy as its parent.
+        child = db.execute("INSERT INTO strategies(scope,digest,instructions,parent_id) VALUES (?,?,?,?) "
+                           "RETURNING id", (scopes[0], "0" * 64, "child", theirs)).fetchone()[0]
+        with pytest.raises(ValueError, match="다른 팀 범위의 전략"):
+            lineage(db, child)
+    with database(tmp_path) as db:
+        # A child whose evidence note sits in an investigation pinned to another team's strategy.
+        # The fixture investigation has no registered asset, so skip that unrelated constraint.
+        db.execute("PRAGMA foreign_keys=OFF")
+        case = db.execute("INSERT INTO investigations(target_id,revision,method,subject,author) "
+                          "VALUES ('platform/x','0','interview','s','a') RETURNING id").fetchone()[0]
+        db.execute("INSERT INTO investigation_strategies VALUES (?,?)", (case, theirs))
+        note = db.execute("INSERT INTO notes(investigation_id,author,kind,body) VALUES (?,?,?,?) RETURNING id",
+                          (case, "a", "관측", "b")).fetchone()[0]
+        borrowed = db.execute("INSERT INTO strategies(scope,digest,instructions,parent_id,source_note) "
+                              "VALUES (?,?,?,?,?) RETURNING id", (scopes[0], "1" * 64, "x", ours, note)).fetchone()[0]
+        with pytest.raises(ValueError, match="다른 팀 범위의 근거 노트"):
+            lineage(db, borrowed)
+        # Another team's approval of the same strategy id is not reported as ours.
+        db.execute("INSERT INTO strategy_reviews(scope,candidate,previous,selected,reviewer,reason,action) "
+                   "VALUES (?,?,?,?,?,?,?)", (scopes[1], ours, ours, ours, "r", "foreign reason", "approve"))
+        assert lineage(db, ours)[0]["approval"] is None
