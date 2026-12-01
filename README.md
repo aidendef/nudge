@@ -1,61 +1,42 @@
 # Nudge
 
-Claude Code나 Codex에서 회사 자산을 선택하고 개선할 점을 조사하면, Nudge가 근거와 다음 행동을 **HTML 파일 하나**로 정리합니다. 보고서를 받는 사람은 브라우저만 있으면 됩니다.
+English · [한국어](README.ko.md)
 
-> src/search와 tests/search만 살펴봐 줘. 검색이 느려지는 원인을 판단할 근거가 있는지 확인하고, 부족하면 무엇을 측정할지 제안해 줘. 결과는 search-review.html로 저장해 줘.
+Ask Claude Code or Codex to investigate files you choose. Nudge turns the findings, evidence and next steps into one HTML file you can open offline or share with a colleague.
 
-설치 후 회사 프로젝트에서 이렇게 요청하면 됩니다. 결과 파일에는 관찰한 사실, 근거, 검증 결과와 다음 행동이 들어갑니다.
+[**Open a real report**](https://aidendef.github.io/nudge/) · [Reproduce the experiment](docs/cases/report-overwrite/README.md)
 
-## 처음 한 번 설치하기
+**Can a second investigation overwrite the first report?** We changed one line in Nudge, ran both binaries and compared the saved files. The candidate silently replaced the first review. The report shows the evidence behind the decision to reject that change.
 
-Git과 Rust의 Cargo가 설치된 macOS 또는 Linux 터미널에서 실행하세요.
+## Try it in your project
+
+On macOS or Linux, install Git and Rust with Cargo, then run:
 
 ```sh
 git clone https://github.com/aidendef/nudge.git
 cd nudge
-cargo install --locked --path . --bin nudge-report
+./scripts/install-skill.sh claude   # For Codex, run ./scripts/install-skill.sh codex
 ```
 
-같은 디렉터리에서 사용하는 에이전트에 맞춰 스킬을 설치하세요. 두 도구를 모두 쓰면 두 명령을 모두 실행해도 됩니다.
+Open a new agent session in your own project. Select `/nudge` in Claude Code or `$nudge` in Codex and give it a question:
 
-**Claude Code**
+> Review only src/search and its tests. What evidence explains slow searches? If we need more data, tell me what to measure. Save the report as search-review.html.
 
-```sh
-mkdir -p ~/.claude/skills/nudge
-cp .agents/skills/nudge/SKILL.md ~/.claude/skills/nudge/
-```
+You can also ask the agent to interview you about a recent incident. Open the HTML path returned by the agent. Each finding includes its evidence, verification status and next step. Review the paths and measurements before sharing the file. Use a new filename for each investigation.
 
-**Codex**
+The personal workflow runs with your existing agent and the local `nudge-report` binary. If the agent cannot find the binary, add Cargo's install directory (usually `~/.cargo/bin`) to PATH and reopen the agent.
 
-```sh
-mkdir -p ~/.agents/skills/nudge
-cp .agents/skills/nudge/SKILL.md ~/.agents/skills/nudge/
-```
+## Shared team workspace
 
-`command -v nudge-report`로 실행 파일의 위치를 확인하세요. 출력이 없으면 Cargo의 설치 경로(기본값 `~/.cargo/bin`)를 PATH에 추가하고 새 에이전트 세션을 여세요.
+For shared investigations, an administrator runs the workspace server, registers the team's permitted assets and grants scoped access. Connect the agent through the Rust MCP connector. Approving and replaying an automated experiment also requires a trusted observer installed on the server for that asset. [Workspace setup and access guide (Korean)](docs/pilot.md)
 
-## 내 프로젝트 조사하기
+## Repository layout
 
-1. 조사할 회사 프로젝트 폴더에서 Claude Code 또는 Codex를 엽니다.
-2. 읽을 파일이나 디렉터리, 참고할 테스트 결과를 지정합니다. Claude Code에서는 `/nudge`, Codex에서는 `$nudge`로 스킬을 선택할 수 있습니다.
-3. 원하는 파일 이름을 정해 첫 화면의 예시처럼 요청합니다. 경로는 실제 프로젝트에 맞춰 바꾸세요.
-
-문제가 아직 모호하면 “최근 배포 사례를 나에게 한 가지씩 물어보고 조사해 줘”라고 시작해도 됩니다. 에이전트가 반환한 HTML 파일을 브라우저에서 열면 조사한 자산, 관찰한 사실, 근거, 검증 결과와 다음 행동을 볼 수 있습니다. 검증을 수행하지 않은 항목은 **미검증**으로 표시됩니다. 같은 이름의 보고서가 이미 있으면 새 이름을 지정하세요.
-
-이 방식은 Nudge 서버나 MCP 접속 키 없이 동작합니다. 공유할 때는 보고서에 포함된 파일 경로와 측정 결과를 확인한 뒤 HTML 파일을 전달하세요.
-
-## 팀과 함께 사용할 때
-
-여러 사람이 같은 조사를 이어서 검토하거나 권한별로 승인 이력을 공유하려면 웹 워크스페이스와 Rust MCP 커넥터를 연결할 수 있습니다. [사내 파일럿 설치·초대·MCP 연결 안내](docs/pilot.md)
-
-
-## 저장소 구성
-
-| 경로 | 내용 |
+| Path | Contents |
 |---|---|
-| `src/bin/` | HTML 보고서 CLI와 MCP 커넥터 |
-| `src/main.rs` | 등록한 커밋의 자산 목록과 실험을 처리하는 Rust 엔진 |
-| `.agents/skills/nudge/` | Claude Code와 Codex에서 사용하는 조사 스킬 |
-| `nudge/` | 공유 워크스페이스 API, 웹 화면, 접근 권한 |
-| `deploy/`, `scripts/` | 공유 워크스페이스의 배포·실행 도구 |
-| `tests/` | 독립 실행 가능한 제품 검증 |
+| `src/bin/` | Offline HTML report CLI and MCP connector |
+| `src/main.rs` | Registered Git asset inventory |
+| `.agents/skills/nudge/` | Agent investigation instructions |
+| `nudge/` | Shared workspace API, web UI and access control |
+| `deploy/`, `scripts/` | Workspace deployment and local installation |
+| `docs/cases/`, `tests/` | Reproducible public experiments and product tests |

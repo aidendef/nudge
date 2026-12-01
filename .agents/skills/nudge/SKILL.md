@@ -9,7 +9,9 @@ description: Inspect permitted company assets, interview a colleague, or investi
 
 호스트 에이전트에서 사용자가 선택하거나 명시한 파일·저장소·자료만 확인한다. 직접 요청은 요청의 기준을 사용하고, 인터뷰로 시작하면 최근 실제 사례를 한 가지 묻는다. 자산만 지정하면 현재 상태를 관측한 뒤 개선점을 찾는다. 데모 다운로드, 서버 접속, 사용자 키 발급은 필요하지 않다.
 
-관찰한 사실마다 근거 위치(파일·커밋·측정값 등)와 다음 행동을 작성한다. 실제 검증을 수행했을 때만 verification을 채운다. 원문 전체나 비밀값은 보고서에서 제외한다. 아래 구조의 JSON을 표준입력으로 `nudge-report <출력.html>`에 전달한다. 고객에게는 생성된 HTML 경로를 전달한다. 중간 JSON 저장은 선택 사항이다. 실행 파일은 Nudge 저장소에서 `cargo install --locked --path . --bin nudge-report`로 설치하거나 빌드된 `target/release/nudge-report`를 사용한다.
+영어 요청은 최상위 JSON에 `"language":"en"`을 넣고 사용자의 언어로 작성한다. 한국어 보고서의 기본값은 `ko`이다.
+
+관찰한 사실마다 근거 위치(파일·커밋·측정값 등)와 다음 행동을 작성한다. 실제 검증을 수행했을 때만 verification을 채운다. 원문 전체나 비밀값은 보고서에서 제외한다. 아래 구조의 JSON을 표준입력으로 `nudge-report <출력.html>`에 전달한다. 고객에게는 생성된 HTML 경로를 전달한다. 중간 JSON 저장은 선택 사항이다. 실행 파일은 Nudge 저장소에서 `cargo install --locked --no-default-features --path . --bin nudge-report`로 설치하거나 빌드된 `target/release/nudge-report`를 사용한다.
 
 ```json
 {"title":"조사 제목","assets":["사용자가 선택한 자산과 버전"],"findings":[{"observation":"관찰한 사실","evidence":"근거 위치 및 측정값","next_step":"다음에 할 일","verification":null}]}
