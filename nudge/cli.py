@@ -22,9 +22,13 @@ def main():
     probe.add_argument("investigation", type=int)
     probe.add_argument("manifest", type=Path)
     probe.add_argument("--expected", choices=["accept", "reject"], required=True)
+    reserve = commands.add_parser("strategy-reserve", help="다음 세대의 평가 사례까지 팀 범위로 사전 봉인")
+    reserve.add_argument("scope")
+    reserve.add_argument("suite", type=Path)
     seal = commands.add_parser("strategy-seal", help="후보 작성 전 평가 묶음 봉인")
     seal.add_argument("parent", type=int)
     seal.add_argument("suite", type=Path)
+    seal.add_argument("--digest", help="사전 봉인 시 보관한 묶음 해시")
     compare = commands.add_parser("strategy-compare", help="봉인된 사례 묶음에서 전략 비교")
     compare.add_argument("candidate", type=int)
     compare.add_argument("suite", type=Path)
@@ -58,10 +62,14 @@ def main():
             from .rsi import baseline as strategy_baseline
 
             print(json.dumps(strategy_baseline(root, args.investigation, args.manifest, args.expected)))
+        elif args.command == "strategy-reserve":
+            from .rsi import reserve
+
+            print(reserve(root, args.scope, args.suite))
         elif args.command == "strategy-seal":
             from .rsi import seal
 
-            print(seal(root, args.parent, args.suite))
+            print(seal(root, args.parent, args.suite, args.digest))
         elif args.command == "strategy-compare":
             from .rsi import compare
 

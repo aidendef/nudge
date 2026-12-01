@@ -79,8 +79,34 @@ def register_case_input(db, scope, task, kind):
                (scope, digest, kind, task["id"]))
 
 
-def seal(root, parent, suite_path):
+def reserve_cases(db, scope, tasks, suite_digest):
+    for manifest, case in tasks:
+        register_case_input(db, scope, json.loads(manifest), "heldout")
+        existing = db.execute("SELECT suite_digest FROM strategy_reserved_cases WHERE scope=? AND case_id=?",
+                              (scope, case["id"])).fetchone()
+        if existing and existing["suite_digest"] != suite_digest:
+            raise ValueError("이미 다른 묶음에 봉인한 사례입니다.")
+        if db.execute("SELECT 1 FROM strategy_development_runs d JOIN strategies s ON s.id=d.strategy "
+                      "WHERE s.scope=? AND d.case_id=?", (scope, case["id"])).fetchone():
+            raise ValueError("개발용으로 공개한 사례는 봉인할 수 없습니다.")
+        db.execute("INSERT OR IGNORE INTO strategy_reserved_cases VALUES (?,?,?)",
+                   (scope, case["id"], suite_digest))
+
+
+def reserve(root, scope, suite_path):
     tasks, _, suite_digest = read_suite(suite_path, root)
+    with database(root) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM active_strategies WHERE scope=?", (scope,)).fetchone():
+            raise ValueError("기준 전략을 등록한 팀을 선택하세요.")
+        reserve_cases(db, scope, tasks, suite_digest)
+    return suite_digest
+
+
+def seal(root, parent, suite_path, expected_digest=None):
+    tasks, _, suite_digest = read_suite(suite_path, root)
+    if expected_digest is not None and suite_digest != expected_digest:
+        raise ValueError("미리 보관한 평가 묶음의 해시와 일치하지 않습니다.")
     with database(root) as db:
         db.execute("BEGIN IMMEDIATE")
         active = db.execute("SELECT scope FROM active_strategies WHERE strategy_id=?", (parent,)).fetchone()
@@ -89,12 +115,8 @@ def seal(root, parent, suite_path):
         db.execute("INSERT OR IGNORE INTO strategy_seals(parent,digest) VALUES (?,?)", (parent,suite_digest))
         seal_id = db.execute("SELECT id FROM strategy_seals WHERE parent=? AND digest=?",
                              (parent, suite_digest)).fetchone()[0]
-        for manifest, case in tasks:
-            register_case_input(db, active["scope"], json.loads(manifest), "heldout")
-            if db.execute("SELECT 1 FROM strategy_development_runs d JOIN strategies s ON s.id=d.strategy "
-                          "WHERE s.scope=(SELECT scope FROM strategies WHERE id=?) AND d.case_id=?",
-                          (parent, case["id"])).fetchone():
-                raise ValueError("개발용으로 공개한 사례는 봉인할 수 없습니다.")
+        reserve_cases(db, active["scope"], tasks, suite_digest)
+        for _, case in tasks:
             db.execute("INSERT OR IGNORE INTO strategy_seal_cases VALUES (?,?)", (seal_id, case["id"]))
     return suite_digest
 
@@ -299,6 +321,9 @@ def baseline(root, investigation, manifest_path, expected):
         ).fetchone()
         if not strategy:
             raise ValueError("이 조사에 기록된 전략이 없습니다.")
+        if db.execute("SELECT 1 FROM strategy_reserved_cases WHERE scope=? AND case_id=?",
+                      (strategy["scope"], task["id"])).fetchone():
+            raise ValueError("사전 봉인한 평가 사례는 개발에 사용할 수 없습니다.")
         if db.execute("SELECT 1 FROM strategy_seal_cases c JOIN strategy_seals k ON k.id=c.seal "
                       "JOIN strategies s ON s.id=k.parent WHERE s.scope=? AND c.case_id=?",
                       (strategy["scope"], task["id"])).fetchone():

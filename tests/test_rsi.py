@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from nudge.rsi import baseline, check_selection_changed, compare, seal
+from nudge.rsi import baseline, check_selection_changed, compare, reserve, seal
 from nudge.store import register
 from nudge.strategies import initialize
 from nudge.web import create_app, grant
@@ -86,7 +86,12 @@ print(json.dumps(action))
             suite["cases"].append(dict(manifest=manifest.name, expected="accept" if kind == "valid" else "reject"))
         suite_file = tmp_path / f"suite-{generation}.json"
         suite_file.write_text(json.dumps(suite))
-        seal(tmp_path, case["strategy"]["id"], suite_file)
+        commitment = reserve(tmp_path, scope, suite_file)
+        with pytest.raises(ValueError, match="봉인"):
+            baseline(tmp_path, case["id"], manifest, "reject")
+        with pytest.raises(ValueError, match="해시"):
+            seal(tmp_path, case["strategy"]["id"], suite_file, "0" * 64)
+        seal(tmp_path, case["strategy"]["id"], suite_file, commitment)
         with pytest.raises(ValueError, match="봉인"):
             baseline(tmp_path, case["id"], manifest, "reject")
         dev = tmp_path / "development.json"

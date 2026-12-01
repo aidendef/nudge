@@ -135,3 +135,9 @@ CREATE TABLE IF NOT EXISTS strategy_expected_checks (
     strategy INTEGER PRIMARY KEY REFERENCES strategies(id),
     name TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS strategy_reserved_cases (
+    scope TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    suite_digest TEXT NOT NULL,
+    PRIMARY KEY(scope,case_id)
+);
