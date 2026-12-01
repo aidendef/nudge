@@ -13,6 +13,7 @@ use std::{
 struct Report {
     language: Option<String>,
     title: String,
+    criterion: Option<String>,
     assets: Vec<String>,
     findings: Vec<Finding>,
 }
@@ -75,6 +76,17 @@ fn render(report: Report) -> Result<String, &'static str> {
 </style></head><body><header><div class="wrap"><div class="mast"><b>Nudge</b><span>{findings}</span></div><h1>{title}</h1></div></header><main>"#,
         css = include_str!("report.css")
     );
+    if let Some(criterion) = report.criterion.filter(|value| !value.trim().is_empty()) {
+        let label = if lang == "ko" {
+            "판단 기준"
+        } else {
+            "Decision criterion"
+        };
+        html.push_str(&format!(
+            "<section><h2>{label}</h2><p>{}</p></section>",
+            escape(&criterion)
+        ));
+    }
     let reproduce_label = if lang == "ko" {
         "재현 명령"
     } else {

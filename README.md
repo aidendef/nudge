@@ -2,7 +2,9 @@
 
 English · [한국어](README.ko.md)
 
-Ask Claude Code or Codex to investigate what you make, from model evaluations and software changes to exported video and music. Nudge turns the findings, evidence and next steps into one HTML file you can open offline or share with a colleague.
+Use Claude Code or Codex to decide what to improve in anything you make or do. Nudge turns the findings, evidence and next steps into one HTML file you can open offline or share with a colleague.
+
+> “Here is what I tried and what happened. Help me choose the next change and how to tell whether it worked.”
 
 See a real external PR before installing. In Google’s Go client, two empty lists vanished from the HTTP request on the baseline. The same checks passed at the proposed revision. [Read the measured finding](https://aidendef.github.io/nudge/go-github.html#finding-1) · [Upstream PR](https://github.com/google/go-github/pull/4736)
 
@@ -38,25 +40,19 @@ cd nudge
 
 Open a new agent session in your own project. Select `/nudge` in Claude Code or `$nudge` in Codex and give it a question:
 
-> Review only src/search and its tests. What evidence explains slow searches? If we need more data, tell me what to measure. Save the report as search-review.html.
+> Look at my draft and the feedback from the last attempt. Which change should I try first, and how will I know it helped? Save the report as review.html.
 
 You can also ask the agent to interview you about a recent incident. Open the HTML path returned by the agent. Each finding includes its evidence, verification status and next step. Review the paths and measurements before sharing the file. Use a new filename for each investigation.
 
 The personal workflow runs with your existing agent and the local `nudge-report` binary. If the agent cannot find the binary, add Cargo's install directory (usually `~/.cargo/bin`) to PATH and reopen the agent.
 
-## Use it on what you make
+## Start with any kind of work
 
-Select Nudge in Claude Code or Codex, point it at a local artifact, and ask a question with a decision attached. A GitHub repository is optional.
+Tell Nudge what decision you face and what you can share. One artifact is enough to inspect its current state. Two versions can be compared under the same conditions. If the work is still an idea or happened away from a computer, start with an interview.
 
-| Product | Example request |
-|---|---|
-| Model | Compare the two evaluation CSVs on matching cases. Count missing cases separately. |
-| Backend | Send the same empty list before and after this change and compare the request bodies. |
-| Frontend | Can I start the player using only the keyboard? Record which steps you tried in a browser. |
-| AI video | Does this exported MP4 meet the 1080×1920, 30 fps delivery specification? |
-| AI music | Compare duration, channels and sample rate for these masters. Flag the vocal passage for a listener to judge. |
+> I’m unsure what to improve in my last attempt. Ask me what I wanted and what actually happened. Help me choose one thing to check, and record how I’ll judge the next attempt.
 
-Media inspection depends on tools available to the host agent, such as FFmpeg’s ffprobe. Record reviewer feedback for questions of taste. Teams can separately evaluate a change to their investigation instructions in the shared workspace.
+The report carries the decision criterion, observations, evidence and next action. Where direct inspection is unavailable, it can record a question for the person who can judge the result.
 
 ## Review a public GitHub repository or pull request
 

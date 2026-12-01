@@ -38,3 +38,19 @@ def test_free_text_verification_is_preserved_per_finding(tmp_path):
     assert '<code>compare &lt;old&gt; &amp; new</code>' in html
     for n in range(1, 4):
         assert html.count(f'id="finding-{n}"') == html.count(f'href="#finding-{n}"') == 1
+
+
+def test_interview_report_without_files_or_project_type(tmp_path):
+    output = tmp_path / "workshop.html"
+    payload = {
+        "title": "다음 워크숍의 안내 순서를 바꿀까?",
+        "criterion": "참가자가 <도움 없이> 첫 단계에 도달한다.",
+        "assets": ["진행자 인터뷰, 12월 1일"],
+        "findings": [{"observation": "진행자는 첫 단계에서 질문이 반복됐다고 회상했다.",
+                      "evidence": "진행자 진술", "next_step": "다음 회차에 첫 질문의 위치를 기록한다."}],
+    }
+    subprocess.run(["cargo", "run", "--quiet", "--locked", "--bin", "nudge-report",
+                    "--", str(output)], input=json.dumps(payload), text=True, check=True)
+    html = output.read_text()
+    assert "판단 기준" in html and "&lt;도움 없이&gt;" in html
+    assert "진행자 인터뷰" in html and "미검증" in html

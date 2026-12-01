@@ -1,6 +1,6 @@
 ---
 name: nudge
-description: Investigate selected product artifacts, including model evaluations, software, video and music exports, interview a colleague, or investigate a direct request. Produce a standalone offline HTML report from user-selected assets. Optionally continue investigations through a connected Nudge workspace.
+description: Help someone decide what to improve in any work using their selected material, a direct request or an interview. Produce a standalone offline HTML report from user-selected assets. Optionally continue investigations through a connected Nudge workspace.
 ---
 
 # Nudge 조사
@@ -14,17 +14,16 @@ description: Investigate selected product artifacts, including model evaluations
 관찰한 사실마다 근거 위치(파일·커밋·측정값 등)와 다음 행동을 작성한다. 실제 검증을 수행했을 때만 verification을 채운다. 재현에 필요한 작업 디렉터리·버전을 근거에 적고, 직접 실행한 재현 명령이 있으면 해당 finding의 선택 필드 reproduce에 작성한다. 명령은 HTML에서 텍스트로 읽을 수 있다. 같은 보고서의 특정 관찰을 가리킬 때는 파일명 뒤에 #finding-1처럼 관찰 순서를 붙인다. 원문 전체나 비밀값은 보고서에서 제외한다. 아래 구조의 JSON을 표준입력으로 `nudge-report <출력.html>`에 전달한다. 고객에게는 생성된 HTML 경로를 전달한다. 중간 JSON 저장은 선택 사항이다. 설치 후 PATH에서 명령을 찾지 못하면 Cargo 설치 경로의 실행 파일(기본 `~/.cargo/bin/nudge-report`)을 직접 호출한다. 실행 파일은 Nudge 저장소에서 `cargo install --locked --no-default-features --path . --bin nudge-report`로 설치하거나 빌드된 `target/release/nudge-report`를 사용한다.
 
 ```json
-{"title":"조사 제목","assets":["사용자가 선택한 자산과 버전"],"findings":[{"observation":"관찰한 사실","evidence":"근거 위치 및 측정값","next_step":"다음에 할 일","verification":null}]}
+{"title":"판단할 질문","criterion":"결정에 사용할 기준","assets":["사용자가 선택한 자산과 버전"],"findings":[{"observation":"관찰한 사실","evidence":"근거 위치 및 측정값","next_step":"다음에 할 일","verification":null}]}
 ```
 
-## 사용자가 만드는 제품에서 시작하기
+## 어떤 작업이든 시작하는 방법
 
-먼저 사용자가 판단하려는 변경, 볼 수 있는 원본이나 출력물, 성공 기준을 확인한다. 파일 하나나 내보낸 결과 두 개로도 시작할 수 있다. 비교할 버전이 하나뿐이면 현재 상태만 기록한다. 호스트에서 읽을 수 있는 자료와 설치된 도구를 사용한다.
-
-- 모델은 고정 버전·평가 입력·측정 결과를 확인한다. 설정만 있으면 구성에 관한 관찰로 한정한다.
-- 백엔드는 같은 요청과 응답 또는 추적 기록을, 프론트엔드는 지정한 화면 크기·키보드 조작·화면 상태를 비교한다. 마크업을 읽은 경우 실제 브라우저에서 관측했는지도 명시한다.
-- 영상은 납품 사양과 내보낸 클립을, 음악은 마스터와 청취 브리프를 받는다. ffprobe가 있으면 스트림·길이·프레임 크기·샘플레이트 같은 사실을 기록할 수 있다. 미디어를 직접 볼 수 없거나 들을 수 없을 때에는 타임코드, 자막, 청취자 피드백을 요청한다. 기술 사양 충족과 창작자의 선호를 각각 기록한다.
-- 결과에는 사용한 도구, 버전이나 파일 해시, 조건을 남긴다. 다시 만들기·모델 재학습·재인코딩이 필요한 제안에는 사용자의 채택 기준과 다음 검사를 적는다.
+1. 사용자가 내리려는 결정이나 원하는 결과를 파악한다. 작업 종류를 고르게 하지 않는다. 목표가 모호하면 최근 시도에서 기대한 결과와 실제 결과가 달랐던 순간을 하나 묻는다.
+2. 사용자가 선택한 자료나 진술에서 관찰할 수 있는 내용을 찾는다. 파일이 없으면 실제로 들은 인터뷰와 날짜를 assets의 출처로 기록한다. 아직 받지 않은 자료나 답변을 만들지 않는다.
+3. 무엇을 보면 결정할 수 있는지 사용자 기준을 확인하고 보고서의 선택 필드 criterion에 적는다. 기준이 없다면 한 가지를 제안하고 제안임을 표시한다. 두 버전은 같은 조건으로 비교하고, 하나만 있으면 현재 상태를 확인한다.
+4. 자료와 질문에 맞춰 호스트가 수행할 수 있는 가장 작은 검사를 고른다. 직접 확인한 사실, 담당자의 진술, 아직 필요한 사람의 판단을 구분한다. 읽을 수 없는 형식이라면 관측 가능한 내보내기 자료나 담당자 설명을 요청한다.
+5. 다음 행동과 그 효과를 다시 확인할 방법을 남긴다. 추후 결과를 받으면 이전 기준을 유지해 다시 비교하고, 기준이 바뀌었다면 이유를 기록한다.
 
 ## 공개 GitHub 저장소 또는 PR을 지정한 경우
 
