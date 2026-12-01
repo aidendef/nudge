@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 
 from .store import database
+from .strategies import check_development_asset
 
 
 def score(bin_dir, parent, candidate, cases, settings):
@@ -126,6 +127,56 @@ def export_report(binaries, folder, report):
                    text=True, check=True, stdout=subprocess.DEVNULL)
 
 
+def lineage(db, candidate_id):
+    """Candidate first, then each parent up to the team's initial strategy, read from stored records."""
+    chain = []
+    scope = None
+    number = candidate_id
+    while number is not None:
+        row = db.execute("SELECT id,scope,digest,parent_id,source_note FROM strategies WHERE id=?",
+                         (number,)).fetchone()
+        if not row or any(row["id"] == entry["id"] for entry in chain):
+            raise ValueError("전략 계보를 끝까지 따라갈 수 없습니다.")
+        scope = scope or row["scope"]
+        if row["scope"] != scope:
+            raise ValueError("다른 팀 범위의 전략이 계보에 있습니다.")
+        entry = dict(id=row["id"], sha256=row["digest"], source=None, approval=None)
+        if row["source_note"] is not None:
+            source = db.execute(
+                "SELECT n.investigation_id,s.scope FROM notes n "
+                "LEFT JOIN investigation_strategies i ON i.investigation_id=n.investigation_id "
+                "LEFT JOIN strategies s ON s.id=i.strategy_id WHERE n.id=?", (row["source_note"],)
+            ).fetchone()
+            if not source or source["scope"] != scope:
+                raise ValueError("다른 팀 범위의 근거 노트가 계보에 있습니다.")
+            entry["source"] = dict(investigation=source["investigation_id"], note=row["source_note"])
+        approved = db.execute(
+            "SELECT id,evaluation,reason FROM strategy_reviews WHERE scope=? AND candidate=? "
+            "AND selected=? AND action='approve' ORDER BY id DESC LIMIT 1", (scope, row["id"], row["id"])
+        ).fetchone()
+        if approved:
+            entry["approval"] = dict(review=approved["id"], evaluation=approved["evaluation"],
+                                     reason=approved["reason"])
+        chain.append(entry)
+        number = row["parent_id"]
+    return chain
+
+
+def lineage_text(chain):
+    lines = []
+    for position, entry in enumerate(chain):
+        role = "후보" if position == 0 else "최초 전략" if position == len(chain) - 1 else "부모"
+        source = entry["source"]
+        approval = entry["approval"]
+        lines.append(" · ".join([
+            f"{role} #{entry['id']}", f"SHA256 {entry['sha256']}",
+            f"근거 조사 #{source['investigation']} 노트 #{source['note']}" if source else "근거 노트 없음",
+            f"승인 검토 #{approval['review']} (평가 #{approval['evaluation']}): {approval['reason']}"
+            if approval else "승인 검토 없음",
+        ]))
+    return "\n".join(lines)
+
+
 def compare(root, candidate_id, suite_path):
     lock_dir = root / ".nudge/rsi/locks"
     lock_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -157,6 +208,7 @@ def compare_locked(root, candidate_id, suite_path):
             raise ValueError(f"이미 종결한 평가입니다: {settled['id']}")
         initial = db.execute("SELECT * FROM strategies WHERE scope=? AND parent_id IS NULL",
                              (candidate["scope"],)).fetchone()
+        ancestry = lineage(db, candidate_id)
         for _, case in tasks:
             case_id = case["id"]
             previous = db.execute("SELECT candidate FROM strategy_evaluation_cases WHERE scope=? AND case_id=?",
@@ -257,6 +309,7 @@ def compare_locked(root, candidate_id, suite_path):
         summary["reason"] = "parent_changed_after_calibration"
     summary["versions"] = {k: {"id": v["id"], "digest": v["digest"]} for k, v in versions.items()}
     summary["suite_digest"] = suite_digest
+    summary["lineage"] = ancestry
     (folder / "cases.json").write_text(json.dumps(results, ensure_ascii=False))
     report = {"title": f"조사 전략 평가 {number} · {summary['recommendation']}",
               "assets": [f"{label} #{v['id']} · {v['digest']}" for label, v in versions.items()],
@@ -269,6 +322,12 @@ def compare_locked(root, candidate_id, suite_path):
         "evidence": change,
         "verification": f"예상 검사 {expected_name or '미지정'} · {candidate['expected_change']}",
         "next_step": f"정상 반례 확인 · {candidate['counterexample']}",
+    })
+    report["findings"].append({
+        "observation": "전략 계보 · 후보 → 부모 → 최초 전략",
+        "evidence": lineage_text(ancestry),
+        "verification": "평가 시작 시점의 전략·노트·검토 기록에서 조회",
+        "next_step": "각 세대의 근거 노트와 승인 사유를 해당 조사에서 대조",
     })
     for case in summary["cases"]:
         evidence = [f"기대 판정 {case['expected']}"]
@@ -307,7 +366,8 @@ def compare_locked(root, candidate_id, suite_path):
     with database(root) as db:
         db.execute("UPDATE strategy_evaluations SET recommendation=?,summary=? WHERE id=?",
                    (summary["recommendation"], json.dumps(summary), number))
-    return {"evaluation": number, "recommendation": summary["recommendation"], "report": str(folder / "report.html")}
+    return {"evaluation": number, "recommendation": summary["recommendation"],
+            "report": str(folder / "report.html"), "lineage": ancestry}
 
 
 def baseline(root, investigation, manifest_path, expected):
@@ -321,6 +381,7 @@ def baseline(root, investigation, manifest_path, expected):
         ).fetchone()
         if not strategy:
             raise ValueError("이 조사에 기록된 전략이 없습니다.")
+        check_development_asset(root, db, investigation, task)
         if db.execute("SELECT 1 FROM strategy_reserved_cases WHERE scope=? AND case_id=?",
                       (strategy["scope"], task["id"])).fetchone():
             raise ValueError("사전 봉인한 평가 사례는 개발에 사용할 수 없습니다.")

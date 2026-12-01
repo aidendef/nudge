@@ -1,8 +1,11 @@
 """Version the next-check instructions loaded by a team's investigations."""
 import hashlib
 import re
+import json
+from pathlib import Path
 
 from .store import database
+from .targets import asset_home
 
 
 def digest(text):
@@ -50,3 +53,17 @@ def loaded(db, investigation):
         "JOIN strategies s ON s.id=i.strategy_id WHERE i.investigation_id=?", (investigation,)
     ).fetchone()
     return dict(row) if row else None
+
+def check_development_asset(root, db, investigation, task):
+    version = db.execute(
+        "SELECT v.manifest,i.revision FROM investigations i JOIN versions v "
+        "ON v.target_id=i.target_id AND v.revision=i.revision WHERE i.id=?",
+        (investigation,),
+    ).fetchone()
+    if not version:
+        raise ValueError("등록된 조사 자산이 필요합니다.")
+    approved = asset_home(root) / json.loads(version["manifest"])["path"]
+    repo = Path(task["repo"])
+    if (not repo.is_absolute() or repo.resolve() != approved or approved.resolve() != approved
+            or task["revision"] != version["revision"]):
+        raise ValueError("개발 사례가 조사에 고정된 저장소·커밋과 일치하지 않습니다.")
