@@ -27,10 +27,14 @@ def test_free_text_verification_is_preserved_per_finding(tmp_path):
                "next_step": "Collect a trace."}
     report = {"language": "en", "title": "Follow-up", "assets": ["interview"],
               "findings": [finding, dict(finding, verification="  "),
-                           dict(finding, verification="Replay inconclusive: A < B")]}
+                           dict(finding, verification="Replay inconclusive: A < B", reproduce="compare <old> & new")]}
     subprocess.run(["cargo", "run", "--quiet", "--locked", "--bin", "nudge-report",
                     "--", str(output)], input=json.dumps(report), text=True, check=True, cwd=root)
     html = output.read_text()
     assert html.count("<p>Unverified</p>") == 2
     assert "<p>Replay inconclusive: A &lt; B</p>" in html
     assert "<table" not in html and "Copy Markdown" not in html
+    assert html.count('<summary>Reproduce</summary>') == 1
+    assert '<code>compare &lt;old&gt; &amp; new</code>' in html
+    for n in range(1, 4):
+        assert html.count(f'id="finding-{n}"') == html.count(f'href="#finding-{n}"') == 1

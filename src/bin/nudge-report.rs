@@ -24,6 +24,7 @@ struct Finding {
     evidence: String,
     next_step: String,
     verification: Option<String>,
+    reproduce: Option<String>,
 }
 
 fn escape(text: &str) -> String {
@@ -74,7 +75,13 @@ fn render(report: Report) -> Result<String, &'static str> {
 </style></head><body><header><div class="wrap"><div class="mast"><b>Nudge</b><span>{findings}</span></div><h1>{title}</h1></div></header><main>"#,
         css = include_str!("report.css")
     );
-    for f in report.findings {
+    let reproduce_label = if lang == "ko" {
+        "재현 명령"
+    } else {
+        "Reproduce"
+    };
+    for (index, f) in report.findings.into_iter().enumerate() {
+        let number = index + 1;
         if [&f.observation, &f.evidence, &f.next_step]
             .iter()
             .any(|v| v.trim().is_empty())
@@ -87,9 +94,16 @@ fn render(report: Report) -> Result<String, &'static str> {
             .filter(|v| !v.trim().is_empty())
             .unwrap_or(unverified);
         html.push_str(&format!(
-            r#"<article><h2 class="observation">{}</h2><dl><div><dt>{evidence}</dt><dd>{}</dd></div><div class="action"><dt>{next_step}</dt><dd>{}</dd></div></dl><details open><summary>{verification}</summary><p>{}</p></details></article>"#,
+            r##"<article id="finding-{number}"><h2 class="observation"><a href="#finding-{number}">{}</a></h2><dl><div><dt>{evidence}</dt><dd>{}</dd></div><div class="action"><dt>{next_step}</dt><dd>{}</dd></div></dl><details open><summary>{verification}</summary><p>{}</p></details>"##,
             escape(&f.observation), escape(&f.evidence), escape(&f.next_step), escape(verified)
         ));
+        if let Some(command) = f.reproduce.filter(|c| !c.trim().is_empty()) {
+            html.push_str(&format!(
+                "<details><summary>{reproduce_label}</summary><pre><code>{}</code></pre></details>",
+                escape(&command)
+            ));
+        }
+        html.push_str("</article>");
     }
     html.push_str(&format!("<aside><h2>{assets}</h2><ul>"));
     for asset in report.assets {

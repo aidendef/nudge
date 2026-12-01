@@ -1,0 +1,24 @@
+{
+  "language": "en",
+  "title": "Can go-github send an empty list to clear required checks?",
+  "assets": [
+    "google/go-github PR #4736 by LemonCondor · https://github.com/google/go-github/pull/4736",
+    "Comparison base 87b7b3fbdade3ea79d5529b1889b0edcc88f7a31",
+    "PR head 87117e59d46837cd16bafa4ca07b3e781a6ebf9d"
+  ],
+  "findings": [
+    {
+      "observation": "Two empty lists disappeared from the request before the change.",
+      "evidence": "We applied the same PR test to both versions. The test’s local HTTP server received neither checks: [] nor contexts: [] in their respective baseline cases. At the PR head, both empty arrays arrived in the request body. Run the command below from the repository root at the pinned PR head. For the baseline comparison, use a separate checkout at the listed comparison base and copy github/repos_test.go from the pinned head before running the same command.",
+      "verification": "Baseline: two failing cases. PR head: both passed. Measured with a local HTTP server using Go 1.26.",
+      "next_step": "Use the empty-list cases to check future changes to request serialization.",
+      "reproduce": "go test -count=1 -run '^TestRepositoriesService_UpdateRequiredStatusChecks_EmptyLists$' -v ./github"
+    },
+    {
+      "observation": "An unspecified list still behaved as before.",
+      "evidence": "The nil_lists control passed on both revisions. All three related test functions passed at the PR head.",
+      "verification": "The measurement covers the client request body. No GitHub branch settings were changed.",
+      "next_step": "Review server behavior separately if the question concerns an actual branch protection setting."
+    }
+  ]
+}

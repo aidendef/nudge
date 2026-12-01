@@ -2,7 +2,7 @@ name: Publish example report
 on:
   push:
     branches: [main]
-    paths: ['docs/cases/report-overwrite/index.html', '.github/workflows/report-pages.yml']
+    paths: ['docs/cases/report-overwrite/index.html', 'docs/cases/go-github/report.json', 'src/bin/nudge-report.rs', 'src/bin/report.css', 'Cargo.toml', 'Cargo.lock', '.github/workflows/report-pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: mkdir site && cp docs/cases/report-overwrite/index.html site/index.html
+      - run: cargo run --quiet --locked --no-default-features --bin nudge-report -- site/go-github.html < docs/cases/go-github/report.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
