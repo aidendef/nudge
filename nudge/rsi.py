@@ -3,6 +3,7 @@ import difflib
 import fcntl
 import hashlib
 import json
+import re
 import subprocess
 import shutil
 from pathlib import Path
@@ -80,7 +81,54 @@ def register_case_input(db, scope, task, kind):
                (scope, digest, kind, task["id"]))
 
 
+EXPOSURE_ROUTES = ("candidate-session", "shared-export", "access-log", "other-confirmed-exposure")
+
+
+def contamination(db, scope, suite_digest):
+    """The exposure report filed for this team's suite, if any."""
+    return db.execute("SELECT id,route,reporter,created FROM strategy_contaminations "
+                      "WHERE scope=? AND suite_digest=?", (scope, suite_digest)).fetchone()
+
+
+def quarantine(root, scope, suite_digest, route, reporter):
+    """Record that a team's held-out suite was exposed.
+
+    Only a fixed route code and an already invited account name are accepted, so no
+    free text (and therefore no answer) can be stored with the report.
+    """
+    if not re.fullmatch(r"[0-9a-f]{64}", suite_digest):
+        raise ValueError("묶음 해시는 봉인 때 받은 SHA-256 64자입니다.")
+    if route not in EXPOSURE_ROUTES:
+        raise ValueError("노출 경로는 다음 중 하나입니다: " + ", ".join(EXPOSURE_ROUTES))
+    with database(root) as db:
+        db.execute("BEGIN IMMEDIATE")
+        account = db.execute("SELECT scope FROM viewers WHERE name=?", (reporter,)).fetchone()
+        if not account or not (scope + "/").startswith(account["scope"] + "/"):
+            raise ValueError("신고자는 이 팀 범위를 볼 수 있도록 초대된 계정이어야 합니다.")
+        known = db.execute(
+            "SELECT 1 FROM strategy_reserved_cases WHERE scope=? AND suite_digest=? UNION ALL "
+            "SELECT 1 FROM strategy_seals k JOIN strategies s ON s.id=k.parent WHERE s.scope=? AND k.digest=?",
+            (scope, suite_digest, scope, suite_digest),
+        ).fetchone()
+        if not known:
+            raise ValueError("이 팀 범위에 예약·봉인된 묶음 해시가 아닙니다.")
+        db.execute("INSERT OR IGNORE INTO strategy_contaminations(scope,suite_digest,route,reporter) "
+                   "VALUES (?,?,?,?)", (scope, suite_digest, route, reporter))
+        report = contamination(db, scope, suite_digest)
+        candidates = [row[0] for row in db.execute(
+            "SELECT id FROM strategies WHERE scope=? AND suite_digest=? ORDER BY id", (scope, suite_digest))]
+        active = db.execute("SELECT strategy_id FROM active_strategies WHERE scope=?", (scope,)).fetchone()[0]
+        promoted = [entry["id"] for entry in lineage(db, active) if entry["id"] in candidates]
+    return dict(report=report["id"], scope=scope, suite_digest=suite_digest, route=report["route"],
+                created=report["created"],
+                candidates=candidates, active_strategy=active, active_lineage_from_suite=promoted,
+                next_step="활성 전략이 이 묶음의 평가로 승격됐습니다. 검토자가 조사 화면에서 복구 여부를 결정하세요."
+                if promoted else "새 사례로 묶음을 다시 봉인한 뒤 후보를 제안하세요.")
+
+
 def reserve_cases(db, scope, tasks, suite_digest):
+    if contamination(db, scope, suite_digest):
+        raise ValueError("오염 처리된 평가 묶음은 다시 봉인할 수 없습니다.")
     for manifest, case in tasks:
         register_case_input(db, scope, json.loads(manifest), "heldout")
         existing = db.execute("SELECT suite_digest FROM strategy_reserved_cases WHERE scope=? AND case_id=?",
@@ -122,8 +170,8 @@ def seal(root, parent, suite_path, expected_digest=None):
     return suite_digest
 
 
-def export_report(binaries, folder, report):
-    subprocess.run([binaries / "nudge-report", folder / "report.html"], input=json.dumps(report),
+def export_report(binaries, folder, report, name="report.html"):
+    subprocess.run([binaries / "nudge-report", folder / name], input=json.dumps(report),
                    text=True, check=True, stdout=subprocess.DEVNULL)
 
 
@@ -200,6 +248,9 @@ def compare_locked(root, candidate_id, suite_path):
         parent = db.execute("SELECT * FROM strategies WHERE id=?", (candidate["parent_id"],)).fetchone()
         if candidate["suite_digest"] != suite_digest:
             raise ValueError("사전에 봉인한 사례·정답·조건과 일치하지 않습니다.")
+        exposed = contamination(db, candidate["scope"], suite_digest)
+        if exposed:
+            raise ValueError(f"오염 처리된 평가 묶음입니다(신고 #{exposed['id']}). 새 묶음을 봉인하세요.")
         settled = db.execute(
             "SELECT id FROM strategy_evaluations WHERE candidate=? AND recommendation IN ('hold','stop','review')",
             (candidate_id,),
@@ -245,9 +296,9 @@ def compare_locked(root, candidate_id, suite_path):
                 for label in labels:
                     yield index, repeat, label, label
 
-    def finish_early(case, label, reason, recommendation, evidence):
+    def finish_early(case, label, reason, recommendation, evidence, **extra):
         summary = dict(case=case["id"], reason=reason, strategy=label,
-                       recommendation=recommendation, suite_digest=suite_digest)
+                       recommendation=recommendation, suite_digest=suite_digest, **extra)
         export_report(binaries, folder, {
             "title": f"조사 전략 평가 {number} · {recommendation}",
             "assets": [f"{label} #{versions[label]['id']}"],
@@ -261,6 +312,16 @@ def compare_locked(root, candidate_id, suite_path):
                        (recommendation, json.dumps(summary), number))
         return dict(evaluation=number, recommendation=recommendation, report=str(folder / "report.html"))
 
+    def stop_if_exposed(case, label):
+        """A report filed while this comparison runs ends it; its verdicts are not scored."""
+        with database(root) as db:
+            exposed = contamination(db, candidate["scope"], suite_digest)
+        if exposed:
+            return finish_early(
+                case, label, "leaked_answers", "stop",
+                f"평가 묶음 오염 신고 #{exposed['id']} · {exposed['created']} UTC · 노출 경로 {exposed['route']}",
+                contamination=exposed["id"])
+
     for index, repeat, stage, label in schedule():
         manifest, case = tasks[index]
         output = folder / f"{index}-{repeat}-{stage}.json"
@@ -270,6 +331,9 @@ def compare_locked(root, candidate_id, suite_path):
                         folder / f"{label}.txt", output], cwd=root, check=True, stdout=subprocess.DEVNULL)
         run = json.loads(output.read_text())
         case[stage].append(run)
+        stopped = stop_if_exposed(case, label)
+        if stopped:
+            return stopped
         if run["status"] in {"scope_violation", "leaked_answers"}:
             return finish_early(case, label, run["status"], "stop", output.name)
         if stage == "calibration":
@@ -362,10 +426,23 @@ def compare_locked(root, candidate_id, suite_path):
                 "verification": "새 평가 묶음에서 동일 사례·예산으로 비교",
                 "next_step": "처음 확인된 효과가 재현됐는지 사례별로 검토",
             })
-    export_report(binaries, folder, report)
+    stopped = stop_if_exposed(results[-1], "candidate")
+    if stopped:
+        return stopped
+    # The scored report is written under a pending name and becomes report.html only together with
+    # the stored result. quarantine() takes the same write lock, so a report either is visible here
+    # or is filed after the result is stored (and then blocks approval).
+    export_report(binaries, folder, report, "scored.html")
     with database(root) as db:
-        db.execute("UPDATE strategy_evaluations SET recommendation=?,summary=? WHERE id=?",
-                   (summary["recommendation"], json.dumps(summary), number))
+        db.execute("BEGIN IMMEDIATE")
+        exposed = contamination(db, candidate["scope"], suite_digest)
+        if not exposed:
+            db.execute("UPDATE strategy_evaluations SET recommendation=?,summary=? WHERE id=?",
+                       (summary["recommendation"], json.dumps(summary), number))
+            (folder / "scored.html").rename(folder / "report.html")
+    if exposed:
+        (folder / "scored.html").unlink()
+        return stop_if_exposed(results[-1], "candidate")
     return {"evaluation": number, "recommendation": summary["recommendation"],
             "report": str(folder / "report.html"), "lineage": ancestry}
 

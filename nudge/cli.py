@@ -29,6 +29,12 @@ def main():
     seal.add_argument("parent", type=int)
     seal.add_argument("suite", type=Path)
     seal.add_argument("--digest", help="사전 봉인 시 보관한 묶음 해시")
+    exposed = commands.add_parser("strategy-quarantine", help="정답이 노출된 평가 묶음을 팀 범위에서 오염 처리")
+    exposed.add_argument("scope")
+    exposed.add_argument("digest", help="봉인 때 받은 묶음 해시")
+    exposed.add_argument("--route", required=True, choices=[
+        "candidate-session", "shared-export", "access-log", "other-confirmed-exposure"], help="확인한 노출 경로")
+    exposed.add_argument("--reporter", required=True, help="노출을 확인한 독립 QA의 초대된 계정 이름")
     compare = commands.add_parser("strategy-compare", help="봉인된 사례 묶음에서 전략 비교")
     compare.add_argument("candidate", type=int)
     compare.add_argument("suite", type=Path)
@@ -70,6 +76,11 @@ def main():
             from .rsi import seal
 
             print(seal(root, args.parent, args.suite, args.digest))
+        elif args.command == "strategy-quarantine":
+            from .rsi import quarantine
+
+            print(json.dumps(quarantine(root, args.scope, args.digest, args.route, args.reporter),
+                             ensure_ascii=False))
         elif args.command == "strategy-compare":
             from .rsi import compare
 

@@ -135,6 +135,17 @@ CREATE TABLE IF NOT EXISTS strategy_expected_checks (
     strategy INTEGER PRIMARY KEY REFERENCES strategies(id),
     name TEXT NOT NULL
 );
+-- A reported exposure of held-out answers: the suite hash, a fixed route code and an invited account.
+-- No free text is stored, so the answers cannot be copied here.
+CREATE TABLE IF NOT EXISTS strategy_contaminations (
+    id INTEGER PRIMARY KEY,
+    scope TEXT NOT NULL,
+    suite_digest TEXT NOT NULL,
+    route TEXT NOT NULL CHECK(route IN ('candidate-session','shared-export','access-log','other-confirmed-exposure')),
+    reporter TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(scope,suite_digest)
+);
 CREATE TABLE IF NOT EXISTS strategy_reserved_cases (
     scope TEXT NOT NULL,
     case_id TEXT NOT NULL,

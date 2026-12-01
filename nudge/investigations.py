@@ -13,6 +13,7 @@ from flask import (
 )
 
 from . import strategies
+from .rsi import contamination
 from .store import database
 from .targets import asset_home, git
 
@@ -201,6 +202,9 @@ def propose_strategy(number):
         ).fetchone()
         if not sealed:
             abort(409, "검토자가 평가 묶음을 먼저 봉인해야 합니다.")
+        scope = db.execute("SELECT scope FROM strategies WHERE id=?", (parent["id"],)).fetchone()[0]
+        if contamination(db, scope, sealed["digest"]):
+            abort(409, "오염 처리된 평가 묶음입니다. 새 묶음을 봉인한 뒤 제안하세요.")
         if not db.execute(
             "SELECT 1 FROM strategy_development_runs WHERE note=? AND investigation=? AND strategy=? "
             "AND status='completed' AND decision IN ('accept','reject') AND decision != expected", (source, number, parent["id"]),
@@ -246,6 +250,11 @@ def detail(number):
             ) for r in db.execute(
                 "SELECT * FROM strategy_evaluations WHERE candidate=? ORDER BY id DESC", (proposal["id"],)
             )]
+            exposed = db.execute(
+                "SELECT c.id,c.route,c.created FROM strategy_contaminations c JOIN strategies s "
+                "ON s.scope=c.scope AND s.suite_digest=c.suite_digest WHERE s.id=?", (proposal["id"],)
+            ).fetchone()
+            proposal["contamination"] = dict(exposed) if exposed else None
             proposal["reviews"] = [dict(r) for r in db.execute(
                 "SELECT * FROM strategy_reviews WHERE candidate=? ORDER BY id", (proposal["id"],)
             )]
@@ -407,6 +416,8 @@ def review_strategy(number, candidate):
             if decision == "approve":
                 if not evaluation or evaluation["recommendation"] != "review":
                     abort(409, "승격 기준을 통과한 비교 결과가 필요합니다.")
+                if contamination(db, row["scope"], row["suite_digest"]):
+                    abort(409, "오염 처리된 묶음으로 평가한 후보는 승격할 수 없습니다.")
                 selected = candidate
             if evaluation and db.execute("SELECT 1 FROM strategy_reviews WHERE evaluation=?",
                                          (evaluation["id"],)).fetchone():

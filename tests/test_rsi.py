@@ -3,6 +3,7 @@ import hashlib
 import html
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 
@@ -292,3 +293,233 @@ def test_lineage_refuses_records_from_another_team(tmp_path):
         db.execute("INSERT INTO strategy_reviews(scope,candidate,previous,selected,reviewer,reason,action) "
                    "VALUES (?,?,?,?,?,?,?)", (scopes[1], ours, ours, ours, "r", "foreign reason", "approve"))
         assert lineage(db, ours)[0]["approval"] is None
+
+
+def test_reported_answer_exposure_quarantines_one_team_suite(tmp_path, monkeypatch):
+    """A synthetic operator report (no model is exposed to answers) blocks each later stage for that team only."""
+    from nudge.rsi import contamination
+    from nudge.store import database
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(["cargo", "build", "--locked", "--bins"], cwd=root, check=True)
+    metadata = subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps"],
+                                       cwd=root, text=True)
+    (tmp_path / "target").mkdir()
+    (tmp_path / "target/release").symlink_to(Path(json.loads(metadata)["target_directory"]) / "debug")
+    assets = tmp_path / "assets"
+    monkeypatch.setenv("NUDGE_ASSET_HOME", str(assets))
+    script = tmp_path / "actor.py"
+    script.write_text('''import json, sys
+p = json.load(sys.stdin)
+if not p["history"]:
+    action = {"check": "probe-" + p["strategy"]}
+else:
+    action = {"decision": "reject" if p["history"][-1]["output"].strip() == "wrong" else "accept"}
+print(json.dumps(action))
+''')
+    client = create_app(tmp_path).test_client()
+    cli = Path(sys.executable).parent / "nudge"
+    real_run = subprocess.run
+
+    grant(tmp_path, "independent-qa", "example/engineering")
+    grant(tmp_path, "other-company-qa", "elsewhere/engineering")
+
+    def report(scope, digest, route="shared-export", reporter="independent-qa"):
+        return real_run([str(cli), "strategy-quarantine", scope, digest, "--route", route,
+                         "--reporter", reporter], cwd=tmp_path, capture_output=True, text=True)
+
+    teams = {}
+    for name in ("backend", "platform", "data", "search"):
+        scope = f"example/engineering/{name}"
+        repo = assets / f"repositories/{name}/sample"
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        (repo / "state").write_text("valid")
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], cwd=repo, check=True)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        register(tmp_path, dict(team=name, project="sample", company="example", organization="engineering",
+                                commit=revision, path=f"repositories/{name}/sample", source="local-test",
+                                allowed_paths=["state"], data=["state"]))
+        headers = {"Authorization": "Bearer " + grant(tmp_path, f"{name}-reviewer", scope, "reviewer"),
+                   "Accept": "application/json"}
+        file = tmp_path / "baseline"
+        file.write_text("v0")
+        parent = initialize(tmp_path, scope, file)["id"]
+        case = client.post("/investigations", json={"method": "interview", "target": f"{name}/sample"},
+                           headers=headers).json
+        teams[name] = dict(scope=scope, repo=repo, revision=revision, headers=headers, parent=parent, case=case)
+
+    # Every team seals the same suite, so the report must be keyed by team as well as by hash.
+    shared = teams["backend"]
+    settings = dict(max_ms=6000, max_checks=1, repeats=2)
+    suite = dict(**settings, cases=[])
+    for kind in ("valid", "wrong"):
+        probes = {"probe-v0": [sys.executable, "-c", "from pathlib import Path; print(Path('state').read_text())"],
+                  "probe-v1": [sys.executable, "-c", f"print({kind!r})"]}
+        task = dict(id=f"heldout-{kind}", repo=str(shared["repo"]), revision=shared["revision"], model="fixture",
+                    actor=[sys.executable, str(script)], probes=probes, question="check", **{
+                        k: settings[k] for k in ("max_ms", "max_checks")})
+        (tmp_path / f"heldout-{kind}.json").write_text(json.dumps(task))
+        suite["cases"].append(dict(manifest=f"heldout-{kind}.json", expected="accept" if kind == "valid" else "reject"))
+    suite_file = tmp_path / "suite.json"
+    suite_file.write_text(json.dumps(suite))
+
+    def propose(team, instructions):
+        return client.post(team["case"]["url"] + "/strategy-proposals", headers=team["headers"], json=dict(
+            source_note=team["evidence"], instructions=instructions, expected_check="probe-v1",
+            expected_change="Inspect the new invariant", counterexample="Normal replacement"))
+
+    def review(team, candidate, decision):
+        return client.post(f"{team['case']['url']}/strategies/{candidate}/review", headers=team["headers"],
+                           json=dict(decision=decision, reason="recorded by the team reviewer"))
+
+    digests = set()
+    for name, team in teams.items():
+        digests.add(seal(tmp_path, team["parent"], suite_file))
+        dev = tmp_path / f"development-{name}.json"
+        dev.write_text(json.dumps(dict(task, id=f"development-{name}", repo=str(team["repo"]),
+                                       revision=team["revision"], question="development only",
+                                       probes=dict(probes, **{"probe-v1": [sys.executable, "-c", "print('dev')"]}))))
+        team["evidence"] = baseline(tmp_path, team["case"]["id"], dev, "reject")["note_id"]
+        proposal = propose(team, "v1")
+        assert proposal.status_code == 201
+        team["candidate"] = proposal.json["id"]
+    (digest,) = digests
+    backend, platform, data, search = (teams[name] for name in ("backend", "platform", "data", "search"))
+    waiting = propose(backend, "v1 with a second wording")
+    assert waiting.status_code == 201
+
+    # Refused reports leave nothing behind: unknown hash or team, free text instead of a route code
+    # (in any language), and reporters who are not invited accounts covering this team.
+    answer = "heldout-wrong 의 정답은 기각"
+    for refused in (report(backend["scope"], "f" * 64), report("example/engineering/unknown", digest),
+                    report(backend["scope"], digest, answer), report(backend["scope"], digest, "Shared-Export"),
+                    report(backend["scope"], digest, reporter=answer),
+                    report(backend["scope"], digest, reporter="other-company-qa"),
+                    report(backend["scope"], digest, reporter="platform-reviewer")):
+        assert refused.returncode != 0 and refused.stdout == ""
+    from nudge.rsi import quarantine
+    with pytest.raises(ValueError, match="노출 경로"):
+        quarantine(tmp_path, backend["scope"], digest, answer, "independent-qa")
+    with database(tmp_path) as db, pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO strategy_contaminations(scope,suite_digest,route,reporter) VALUES (?,?,?,?)",
+                   (backend["scope"], digest, answer, "independent-qa"))
+    with database(tmp_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM strategy_contaminations").fetchone()[0] == 0
+
+    # Running: the report lands while backend's comparison is between runs.
+    runs = []
+
+    def run_with_report(argv, *args, **kwargs):
+        if Path(argv[0]).name == "nudge-rsi-run":
+            runs.append(argv)
+            if len(runs) == 2:
+                filed = report(backend["scope"], digest)
+                assert filed.returncode == 0
+                backend["report"] = json.loads(filed.stdout)
+        return real_run(argv, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "run", run_with_report)
+        stopped = compare(tmp_path, backend["candidate"], suite_file)
+    assert stopped["recommendation"] == "stop"
+    assert len(runs) == 2, "no run starts after the report"
+    folder = Path(stopped["report"]).parent
+    assert not list(folder.glob("*-candidate.json")) and not list(folder.glob("*-parent.json"))
+    filed = backend["report"]
+    assert filed["candidates"] == [backend["candidate"], waiting.json["id"]]
+    assert filed["active_strategy"] == backend["parent"] and filed["active_lineage_from_suite"] == []
+    proposals = client.get(backend["case"]["url"], headers=backend["headers"]).json["strategy_proposals"]
+    evaluation = proposals[0]["evaluations"][0]
+    assert evaluation["recommendation"] == "stop"
+    assert evaluation["summary"]["reason"] == "leaked_answers"
+    assert evaluation["summary"]["contamination"] == filed["report"]
+    assert "cases" not in evaluation["summary"], "verdicts gathered before the stop are not scored"
+    assert all(p["contamination"]["id"] == filed["report"] for p in proposals)
+    download = client.get(evaluation["report"], headers={"Authorization": backend["headers"]["Authorization"]})
+    assert download.status_code == 200 and download.data == Path(stopped["report"]).read_bytes()
+    page = html.unescape(download.get_data(as_text=True))
+    assert "leaked_answers" in page and f"오염 신고 #{filed['report']}" in page
+    assert "노출 경로 shared-export" in page
+
+    # Only the hash, team, reason, reporter and time are stored.
+    with database(tmp_path) as db:
+        rows = [dict(r) for r in db.execute("SELECT * FROM strategy_contaminations")]
+    assert [set(r) for r in rows] == [{"id", "scope", "suite_digest", "route", "reporter", "created"}]
+    assert (rows[0]["scope"], rows[0]["suite_digest"], rows[0]["route"], rows[0]["reporter"]) == (
+        backend["scope"], digest, "shared-export", "independent-qa")
+    again = json.loads(report(backend["scope"], digest, "access-log").stdout)
+    assert (again["report"], again["route"]) == (filed["report"], "shared-export"), "the first report stands"
+
+    # Backend is blocked at each later stage: new candidate, new comparison, re-sealing.
+    assert propose(backend, "v1 written after the exposure").status_code == 409
+    with pytest.raises(ValueError, match="오염"):
+        compare(tmp_path, waiting.json["id"], suite_file)
+    with pytest.raises(ValueError, match="오염"):
+        seal(tmp_path, backend["parent"], suite_file)
+    with pytest.raises(ValueError, match="오염"):
+        reserve(tmp_path, backend["scope"], suite_file)
+    with database(tmp_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM strategy_evaluations e JOIN strategies s ON s.id=e.candidate "
+                          "WHERE s.scope=?", (backend["scope"],)).fetchone()[0] == 1
+
+    # Platform sealed the same hash and is untouched until its own report: it compares to a reviewable result.
+    with database(tmp_path) as db:
+        assert contamination(db, platform["scope"], digest) is None
+    assert propose(platform, "v1 from platform's own evidence").status_code == 201
+    reviewed = compare(tmp_path, platform["candidate"], suite_file)
+    assert reviewed["recommendation"] == "review"
+    assert client.get(platform["case"]["url"], headers=platform["headers"]).json[
+        "strategy_proposals"][0]["contamination"] is None
+    # Before promotion: a report after the comparison but before the review blocks approval, not rejection.
+    assert json.loads(report(platform["scope"], digest).stdout)["active_lineage_from_suite"] == []
+    assert review(platform, platform["candidate"], "approve").status_code == 409
+    with database(tmp_path) as db:
+        assert db.execute("SELECT strategy_id FROM active_strategies WHERE scope=?",
+                          (platform["scope"],)).fetchone()[0] == platform["parent"]
+    assert review(platform, platform["candidate"], "reject").status_code == 200
+
+    # After promotion: the report names the promoted strategy and changes nothing until a reviewer rolls back.
+    assert compare(tmp_path, data["candidate"], suite_file)["recommendation"] == "review"
+    assert review(data, data["candidate"], "approve").json["active"] == data["candidate"]
+    late = json.loads(report(data["scope"], digest).stdout)
+    assert late["active_strategy"] == data["candidate"]
+    assert late["active_lineage_from_suite"] == [data["candidate"]]
+    assert "복구" in late["next_step"]
+    started = client.post("/investigations", json={"method": "interview", "target": "data/sample"},
+                          headers=data["headers"]).json
+    assert started["strategy"]["id"] == data["candidate"], "no automatic rollback"
+    assert review(data, data["candidate"], "rollback").json["active"] == data["parent"]
+    assert client.get(started["url"], headers=data["headers"]).json["strategy"]["id"] == data["candidate"]
+
+    # Between the last run and saving the score: every run finished and the reviewable report was
+    # already written, yet the stored result and the HTML both end as the same stop.
+    exports = []
+
+    def report_before_saving(argv, *args, **kwargs):
+        if Path(argv[0]).name == "nudge-report":
+            exports.append(argv)
+            if len(exports) == 1:
+                assert report(search["scope"], digest, "candidate-session").returncode == 0
+        return real_run(argv, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "run", report_before_saving)
+        late_stop = compare(tmp_path, search["candidate"], suite_file)
+    folder = Path(late_stop["report"]).parent
+    assert len(list(folder.glob("*-candidate.json"))) == 4, "all paired runs had completed"
+    assert len(exports) == 2, "the scored report was rendered first, then discarded for the stop report"
+    assert sorted(f.name for f in folder.glob("*.html")) == ["report.html"]
+    assert late_stop["recommendation"] == "stop"
+    stored = client.get(search["case"]["url"], headers=search["headers"]).json["strategy_proposals"][0]["evaluations"]
+    assert [(e["id"], e["recommendation"], e["summary"]["reason"]) for e in stored] == [
+        (late_stop["evaluation"], "stop", "leaked_answers")]
+    assert "cases" not in stored[0]["summary"] and "recovered_regressions" not in stored[0]["summary"]
+    download = client.get(stored[0]["report"], headers={"Authorization": search["headers"]["Authorization"]})
+    assert download.data == Path(late_stop["report"]).read_bytes()
+    page = html.unescape(download.get_data(as_text=True))
+    assert f"조사 전략 평가 {late_stop['evaluation']} · stop" in page
+    assert "leaked_answers" in page and "노출 경로 candidate-session" in page
+    assert "· review" not in page and "전략 계보" not in page
+    assert review(search, search["candidate"], "approve").status_code == 409
