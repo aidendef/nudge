@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "nudge-local"
 version = "0.1.0"
 requires-python = ">=3.11"
+license = {file = "LICENSE"}
 description = "Local target registry for Nudge"
 dependencies = ["Flask>=3.1.2,<4", "waitress>=3,<4"]
 

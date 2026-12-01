@@ -24,3 +24,5 @@ description: Inspect permitted company assets, interview a colleague, or investi
 read_asset으로 허용 파일의 실제 내용을 확인한다. 기준 커밋, 허용된 파일, 관측 기록과 담당자 진술을 따로 읽는다. 원인을 미리 정하거나 사용자에게 최적화 대상을 대신 고르게 하지 않는다. 자료로 풀리지 않는 질문만 한 번에 하나씩 묻고, 답변을 note에 담당자 진술로 남긴다. 인터뷰를 이어갈 때 질문을 kind=질문으로 남긴다. 근거에서 도출한 가설이나 새 측정 방법은 note의 kind를 가설 또는 측정 제안으로 지정하고 evidence에 관측 또는 자산 기록 번호를 넣는다. 새로운 자산도 조사할 수 있으며 대상별 자동 실험이 없어도 이 근거를 남긴다. 측정 방법이 등록된 자산은 analyze로 조사한다. 근거가 부족하면 필요한 측정과 이유를 기록한다.
 
 검토자는 웹에서 패치와 기준을 보고 승인한다. 같은 조사에서 전후 결과와 실패 검사를 확인하고 링크를 공유한다. 성공 주장은 보존된 측정값과 검증 결과에 근거한다.
+
+Nudge © its contributors. [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) · [Source](https://github.com/aidendef/nudge)

@@ -8,7 +8,7 @@ FROM python:3.11-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN useradd --uid 10001 --no-create-home pilot && mkdir .nudge && chown pilot:pilot .nudge
-COPY pyproject.toml ./
+COPY pyproject.toml LICENSE ./
 COPY nudge nudge
 RUN pip install --no-cache-dir .
 COPY --from=engine /src/target/release/nudge-engine target/release/nudge-engine

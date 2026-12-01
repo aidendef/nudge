@@ -8,6 +8,8 @@ Ask Claude Code or Codex to investigate files you choose. Nudge turns the findin
 
 **Can a second investigation overwrite the first report?** We changed one line in Nudge, ran both binaries and compared the saved files. The candidate silently replaced the first review. The report shows the evidence behind the decision to reject that change.
 
+**Noncommercial use.** Anyone may use and adapt Nudge for noncommercial purposes. Commercial use, including internal work primarily for commercial advantage, requires separate permission from the rights holder. When sharing copies or adaptations, credit the project and identify changes. Third-party components retain their own licenses. [CC BY-NC 4.0](LICENSE)
+
 ## Try it in your project
 
 On macOS or Linux, install Git and Rust with Cargo, then run:
