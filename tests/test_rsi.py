@@ -1,4 +1,6 @@
 """Run the review lifecycle with a deterministic test actor and real Git checkouts."""
+import hashlib
+import html
 import json
 from pathlib import Path
 import subprocess
@@ -6,7 +8,7 @@ import sys
 
 import pytest
 
-from nudge.rsi import baseline, check_selection_changed, compare, reserve, seal
+from nudge.rsi import baseline, check_selection_changed, compare, lineage, reserve, seal
 from nudge.store import register
 from nudge.strategies import initialize
 from nudge.web import create_app, grant
@@ -45,6 +47,32 @@ def test_review_promotion_inheritance_and_rollback(tmp_path, monkeypatch):
 
     def post(url, **data):
         return client.post(url, headers=headers, json=data)
+
+    auth = {"Authorization": headers["Authorization"]}
+    viewer = {"Authorization": "Bearer " + grant(tmp_path, "reader", scope, "viewer")}
+    outsider = {"Authorization": "Bearer " + grant(tmp_path, "outsider", "example/engineering/platform", "reviewer")}
+    downloads = []
+
+    def assert_download(case_url, evaluation, source):
+        """The settled evaluation's report is served byte-for-byte, only inside its own investigation."""
+        link = f"{case_url}/strategy-evaluations/{evaluation}/report.html"
+        listed = client.get(case_url, headers=headers).json["strategy_proposals"][0]["evaluations"][0]
+        assert (listed["id"], listed["report"]) == (evaluation, link)
+        assert f'href="{link}" download' in client.get(case_url, headers=auth).get_data(as_text=True)
+        for allowed in (auth, viewer):
+            res = client.get(link, headers=allowed)
+            assert res.status_code == 200
+            assert res.data == Path(source).read_bytes()
+            assert res.mimetype == "text/html"
+            assert res.headers["Content-Disposition"] == (
+                f'attachment; filename="nudge-strategy-evaluation-{evaluation}.html"')
+        assert client.get(link).status_code == 401
+        assert client.get(link, headers=outsider).status_code == 404
+        assert client.get(f"{original['url']}/strategy-evaluations/{evaluation}/report.html",
+                          headers=auth).status_code == 404
+        assert client.get(f"{case_url}/strategy-evaluations/{evaluation + 1000}/report.html",
+                          headers=auth).status_code == 404
+        return link
 
     script = tmp_path / "actor.py"
     script.write_text('''import json, sys
@@ -117,6 +145,7 @@ print(json.dumps(action))
         result = compare(tmp_path, candidate, suite_file)
         assert result["recommendation"] == "review"
         assert Path(result["report"]).is_file()
+        downloads.append((url, result["evaluation"], assert_download(url, result["evaluation"], result["report"])))
         detail = client.get(url, headers=headers).json
         summary = detail["strategy_proposals"][0]["evaluations"][0]["summary"]
         assert summary["parent_calibration"] == {
@@ -125,11 +154,39 @@ print(json.dumps(action))
         assert summary["cases"][1]["predicted_check_observed"]
         assert summary["recovered_regressions"] == 1
         assert ("against_initial" in summary) == (generation == 2)
+        source = {"investigation": case["id"], "note": evidence}
+        chain = summary["lineage"]
+        assert chain == result["lineage"]
+        assert chain[0] == {"id": candidate, "sha256": hashlib.sha256(f"v{generation}".encode()).hexdigest(),
+                            "source": source, "approval": None}
+        assert chain[-1] == {"id": first["id"], "sha256": first["digest"], "source": None, "approval": None}
+        downloaded = html.unescape(client.get(downloads[-1][2], headers=auth).get_data(as_text=True))
+        assert f"후보 #{candidate} · SHA256 {chain[0]['sha256']} · 근거 조사 #{case['id']} 노트 #{evidence}" in downloaded
+        assert f"최초 전략 #{first['id']} · SHA256 {first['digest']} · 근거 노트 없음 · 승인 검토 없음" in downloaded
+        if generation == 1:
+            assert [entry["id"] for entry in chain] == [candidate, first["id"]]
+            approved_first = dict(chain[0])
+        else:
+            # Candidate, then the round-one strategy with the reason it was approved, then the initial one.
+            assert [entry["id"] for entry in chain] == [candidate, approved_first["id"], first["id"]]
+            approval = chain[1].pop("approval")
+            assert chain[1] == dict(approved_first, approval=None)
+            assert approval["reason"] == "inspected round 1 paired results"
+            assert approval["evaluation"] == downloads[0][1]
+            parent_line = (f"부모 #{approved_first['id']} · SHA256 {approved_first['sha256']} · "
+                           f"근거 조사 #{approved_first['source']['investigation']} "
+                           f"노트 #{approved_first['source']['note']} · 승인 검토 #{approval['review']} "
+                           f"(평가 #{downloads[0][1]}): inspected round 1 paired results")
+            assert parent_line in downloaded
+            positions = [downloaded.index(f"{role} #{number} ·") for role, number in
+                         (("후보", candidate), ("부모", approved_first["id"]), ("최초 전략", first["id"]))]
+            assert positions == sorted(positions)
         if generation == 2:
             assert summary["parent_against_initial"]["recovered_regressions"] == 0
             assert summary["against_initial"]["recovered_regressions"] == 1
             assert "1차 승인 전략의 재현" in Path(result["report"]).read_text()
-        assert post(review, decision="approve", reason="inspected each paired result").json["active"] == candidate
+        assert post(review, decision="approve",
+                    reason=f"inspected round {generation} paired results").json["active"] == candidate
         assert start()["strategy"]["id"] == candidate
         assert client.get(original["url"], headers=headers).json["strategy"]["id"] == first["id"]
     with pytest.raises(ValueError, match="봉인"):
@@ -160,6 +217,34 @@ print(json.dumps(action))
     assert not list(report_path.parent.glob("*-candidate.json"))
     with pytest.raises(ValueError, match="종결"):
         compare(tmp_path, proposal.json["id"], suite_file)
+
+    # Each round's evaluation stays reachable only through the investigation that proposed it.
+    (first_url, first_eval, _), (second_url, second_eval, _) = downloads
+    for case_url, evaluation in ((first_url, second_eval), (second_url, first_eval)):
+        assert client.get(f"{case_url}/strategy-evaluations/{evaluation}/report.html",
+                          headers=auth).status_code == 404
+    # A held evaluation that ended early is still a finished report, and so is a stopped one.
+    held = assert_download(unstable_case["url"], outcome["evaluation"], report_path)
+    from nudge.store import database
+    with database(tmp_path) as db:
+        db.execute("UPDATE strategy_evaluations SET recommendation='stop' WHERE id=?", (outcome["evaluation"],))
+    assert_download(unstable_case["url"], outcome["evaluation"], report_path)
+    # An evaluation still running (or killed) offers no download even if a file is already on disk.
+    with database(tmp_path) as db:
+        running = db.execute("INSERT INTO strategy_evaluations(candidate,suite_digest) VALUES (?,?) RETURNING id",
+                             (proposal.json["id"], "0" * 64)).fetchone()[0]
+    partial = tmp_path / ".nudge/rsi" / str(running)
+    partial.mkdir()
+    (partial / "report.html").write_text("<p>partial</p>")
+    unfinished = f"{unstable_case['url']}/strategy-evaluations/{running}/report.html"
+    assert client.get(unfinished, headers=auth).status_code == 404
+    listed = client.get(unstable_case["url"], headers=headers).json["strategy_proposals"][0]["evaluations"]
+    assert [(e["id"], e["report"]) for e in listed] == [(running, None), (outcome["evaluation"], held)]
+    page = client.get(unstable_case["url"], headers=auth).get_data(as_text=True)
+    assert unfinished not in page and held in page
+    # A settled row whose file is gone is a 404, not a server error.
+    report_path.unlink()
+    assert client.get(held, headers=auth).status_code == 404
 
 @pytest.mark.parametrize(("expected", "old", "new", "changed"), [
     ("state", ["exit"], ["exit", "state"], True),

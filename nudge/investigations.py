@@ -3,6 +3,7 @@ import hashlib
 import json
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     jsonify,
@@ -17,6 +18,8 @@ from .targets import asset_home, git
 
 workspace = Blueprint("workspace", __name__)
 METHODS = {"interview": "인터뷰", "request": "직접 요청", "discovery": "자산에서 발견"}
+# An evaluation is finished once compare() stores one of these; its report.html is written first.
+SETTLED = ("review", "hold", "stop")
 
 
 def actor(db):
@@ -236,7 +239,11 @@ def detail(number):
             "WHERE n.investigation_id=? ORDER BY s.id", (number,)
         )]
         for proposal in proposals:
-            proposal["evaluations"] = [dict(r, summary=json.loads(r["summary"])) for r in db.execute(
+            proposal["evaluations"] = [dict(
+                r, summary=json.loads(r["summary"]),
+                report=f"/investigations/{number}/strategy-evaluations/{r['id']}/report.html"
+                if r["recommendation"] in SETTLED else None,
+            ) for r in db.execute(
                 "SELECT * FROM strategy_evaluations WHERE candidate=? ORDER BY id DESC", (proposal["id"],)
             )]
             proposal["reviews"] = [dict(r) for r in db.execute(
@@ -271,6 +278,33 @@ def detail(number):
         user=user,
         methods=METHODS,
         experiments=experiments,
+    )
+
+
+@workspace.get("/investigations/<int:number>/strategy-evaluations/<int:evaluation>/report.html")
+def evaluation_report(number, evaluation):
+    """Download the offline report of a finished evaluation that belongs to this investigation."""
+    root = current_app.config["ROOT"]
+    with database(root) as db:
+        checked_case(db, visible(db, actor(db)), number)
+        marks = ",".join("?" for _ in SETTLED)
+        owned = db.execute(
+            "SELECT 1 FROM strategy_evaluations e JOIN strategies s ON s.id=e.candidate "
+            "JOIN notes n ON n.id=s.source_note "
+            f"WHERE e.id=? AND n.investigation_id=? AND e.recommendation IN ({marks})",
+            (evaluation, number, *SETTLED),
+        ).fetchone()
+    path = root / ".nudge/rsi" / str(evaluation) / "report.html"
+    if not owned or not path.is_file():
+        abort(404)
+    return Response(
+        path.read_bytes(),
+        mimetype="text/html",
+        headers={
+            "Content-Disposition": f'attachment; filename="nudge-strategy-evaluation-{evaluation}.html"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
