@@ -9,7 +9,8 @@ import sys
 
 import pytest
 
-from nudge.rsi import baseline, check_selection_changed, compare, lineage, reserve, seal
+from nudge.rsi import (baseline, check_selection_changed, compare, efficiency_finding, export_report,
+                       lineage, reserve, seal)
 from nudge.store import register
 from nudge.strategies import initialize
 from nudge.web import create_app, grant
@@ -164,6 +165,20 @@ print(json.dumps(action))
         downloaded = html.unescape(client.get(downloads[-1][2], headers=auth).get_data(as_text=True))
         assert f"후보 #{candidate} · SHA256 {chain[0]['sha256']} · 근거 조사 #{case['id']} 노트 #{evidence}" in downloaded
         assert f"최초 전략 #{first['id']} · SHA256 {first['digest']} · 근거 노트 없음 · 승인 검토 없음" in downloaded
+        # Each run costs one check here: 2 cases x 2 repeats per side, and no efficiency-only result.
+        assert (summary["completed_paired_check_totals"], summary["efficiency_only"]) == ([4, 4], False)
+        assert "완료된 짝비교의 검사 수 합계 · 부모 4회 · 후보 4회" in downloaded
+        assert "부모·후보 판정 다름 · 검사 수 부모 2회 · 후보 2회" in downloaded
+        stages = ["calibration", "candidate", "parent"] + (["initial"] if generation == 2 else [])
+        records = sorted(f"0-{repeat}-{stage}.json" for repeat in (0, 1) for stage in stages)
+        assert len(records) == (8 if generation == 2 else 6)
+        listed = f"실행 원문(관리자용) · .nudge/rsi/{result['evaluation']}/ · " + ", ".join(records)
+        assert listed in downloaded
+        folder = Path(result["report"]).parent
+        assert all((folder / name).is_file() for name in records)
+        # The records hold the prompts and probe output; the report only points at them.
+        assert "transcript" in (folder / records[1]).read_text() and "transcript" not in downloaded
+        assert "available_checks" not in downloaded
         if generation == 1:
             assert [entry["id"] for entry in chain] == [candidate, first["id"]]
             approved_first = dict(chain[0])
@@ -523,3 +538,22 @@ print(json.dumps(action))
     assert "leaked_answers" in page and "노출 경로 candidate-session" in page
     assert "· review" not in page and "전략 계보" not in page
     assert review(search, search["candidate"], "approve").status_code == 409
+
+
+def test_efficiency_only_result_is_readable_in_the_rendered_report(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(["cargo", "build", "--locked", "--bin", "nudge-report"], cwd=root, check=True)
+    metadata = subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps"],
+                                       cwd=root, text=True)
+    binaries = Path(json.loads(metadata)["target_directory"]) / "debug"
+    # The values the scorer's own unit test returns for identical verdicts with fewer candidate checks.
+    summary = {"recommendation": "hold", "efficiency_only": True, "completed_paired_check_totals": [8, 4]}
+    export_report(binaries, tmp_path, {"title": "조사 전략 평가 · hold", "assets": ["candidate #2"],
+                                       "findings": [efficiency_finding(summary)]})
+    page = html.unescape((tmp_path / "report.html").read_text())
+    assert "검사 수 비교 · 효율 개선만 확인 (승격 보류)" in page
+    assert "부모 8회 · 후보 4회" in page
+    assert "판정이 동일 · 후보가 검사를 4회 덜 사용" in page
+    assert "효율 개선으로만 기록 · 승격 보류" in page
+    plain = efficiency_finding(dict(summary, efficiency_only=False, recommendation="review"))
+    assert "권고 review" in plain["observation"] and "승격 보류" not in plain["evidence"]

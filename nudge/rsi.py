@@ -225,6 +225,24 @@ def lineage_text(chain):
     return "\n".join(lines)
 
 
+def efficiency_finding(summary):
+    """Say in plain words whether the candidate only saved checks, using the scorer's own totals."""
+    parent_checks, candidate_checks = summary["completed_paired_check_totals"]
+    lines = [f"완료된 짝비교의 검사 수 합계 · 부모 {parent_checks}회 · 후보 {candidate_checks}회"]
+    if summary["efficiency_only"]:
+        lines.append(f"모든 사례에서 부모와 후보의 판정이 동일 · 후보가 검사를 {parent_checks - candidate_checks}회 덜 사용")
+        lines.append("새로 찾은 회귀가 없어 효율 개선으로만 기록 · 승격 보류")
+    else:
+        lines.append("판정 동일·검사 수 감소만으로 이뤄진 효율 개선에는 해당하지 않음")
+    return {
+        "observation": "검사 수 비교 · " + ("효율 개선만 확인 (승격 보류)" if summary["efficiency_only"]
+                                          else f"권고 {summary['recommendation']}"),
+        "evidence": "\n".join(lines),
+        "verification": "채점기가 완료된 짝비교만 집계한 값",
+        "next_step": "검사 수 절감은 필수 회귀 판정을 대신하지 않습니다. 승격 근거로 쓰지 마세요.",
+    }
+
+
 def compare(root, candidate_id, suite_path):
     lock_dir = root / ".nudge/rsi/locks"
     lock_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -393,7 +411,8 @@ def compare_locked(root, candidate_id, suite_path):
         "verification": "평가 시작 시점의 전략·노트·검토 기록에서 조회",
         "next_step": "각 세대의 근거 노트와 승인 사유를 해당 조사에서 대조",
     })
-    for case in summary["cases"]:
+    report["findings"].append(efficiency_finding(summary))
+    for index, case in enumerate(summary["cases"]):
         evidence = [f"기대 판정 {case['expected']}"]
         for key, name in (("parent", "부모"), ("candidate", "후보")):
             trials = zip(case[f"{key}_decisions"], case[f"{key}_statuses"],
@@ -404,6 +423,13 @@ def compare_locked(root, candidate_id, suite_path):
         if "predicted_check_observed" in case:
             outcome = "일치" if case["predicted_check_observed"] else "확인되지 않음"
             evidence.append(f"예상 검사 선택·순서 변화 · {outcome}")
+        if case["usable"]:
+            same = "동일" if case["parent"] == case["candidate"] else "다름"
+            evidence.append(f"부모·후보 판정 {same} · 검사 수 부모 {sum(map(len, case['parent_checks']))}회"
+                            f" · 후보 {sum(map(len, case['candidate_checks']))}회")
+        # Names only: the prompts and probe output stay in the administrator-readable run records.
+        records = sorted(path.name for path in folder.glob(f"{index}-*.json"))
+        evidence.append(f"실행 원문(관리자용) · .nudge/rsi/{number}/ · " + ", ".join(records))
         report["findings"].append({
             "observation": case["case"], "evidence": "\n".join(evidence),
             "verification": "동일 조건의 짝비교" if case["usable"] else "비교 보류",
