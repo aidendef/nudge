@@ -20,6 +20,9 @@ Use hold if the evidence is insufficient. Do not include prose or other fields."
 
 def main():
     task = json.load(sys.stdin)
+    fields = {"strategy", "question", "model", "available_checks", "remaining_checks", "history"}
+    if not isinstance(task, dict) or set(task) != fields:
+        raise ValueError("invalid_actor_input")
     url = os.environ["NUDGE_RSI_CHAT_URL"]
     dest = urlsplit(url)
     if dest.username or dest.password or not dest.hostname or not (

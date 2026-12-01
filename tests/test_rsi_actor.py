@@ -39,7 +39,7 @@ def endpoint():
     server.seen = []
     server.respond = lambda path: (500, {}, b"")
     server.url = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     yield server
     server.shutdown()
@@ -230,3 +230,10 @@ def test_rejected_reply_content_is_not_echoed(endpoint, tmp_path):
     endpoint.respond = lambda path: completion({"decision": marker, "note": marker})
     result = run_actor(endpoint.url, tmp_path)
     assert failed_quietly(result, marker)
+
+def test_evaluator_metadata_never_reaches_model(endpoint, tmp_path):
+    sentinel = secrets.token_hex(16)
+    result = run_actor(endpoint.url, tmp_path, task={**TASK, "expected": sentinel})
+    assert result.returncode != 0
+    assert not endpoint.seen
+    assert (sentinel in result.stdout + result.stderr) is False
