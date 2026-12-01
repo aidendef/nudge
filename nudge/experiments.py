@@ -29,7 +29,7 @@ def engine(root, target, plan=None, *, still_running=None, **options):
     job.update(options)
     executable = root / "target/release/nudge-engine"
     observer = root / ".nudge/bin/nudge-experiment"
-    if job["action"] in {"analyze", "execute"} and observer.is_file():
+    if job["action"] in {"analyze", "execute", "materialize"} and observer.is_file():
         executable = observer
     with subprocess.Popen(
         [str(executable)],
