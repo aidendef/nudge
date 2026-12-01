@@ -1,4 +1,6 @@
 """Administrator-run comparisons. Held-out answer keys stay with the evaluator."""
+import difflib
+import fcntl
 import hashlib
 import json
 import subprocess
@@ -95,6 +97,17 @@ def export_report(binaries, folder, report):
 
 
 def compare(root, candidate_id, suite_path):
+    lock_dir = root / ".nudge/rsi/locks"
+    lock_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (lock_dir / f"{int(candidate_id)}.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("같은 후보의 평가가 이미 진행 중입니다.") from exc
+        return compare_locked(root, candidate_id, suite_path)
+
+
+def compare_locked(root, candidate_id, suite_path):
     tasks, settings, suite_digest = read_suite(suite_path, root)
     with database(root) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -104,6 +117,12 @@ def compare(root, candidate_id, suite_path):
         parent = db.execute("SELECT * FROM strategies WHERE id=?", (candidate["parent_id"],)).fetchone()
         if candidate["suite_digest"] != suite_digest:
             raise ValueError("사전에 봉인한 사례·정답·조건과 일치하지 않습니다.")
+        settled = db.execute(
+            "SELECT id FROM strategy_evaluations WHERE candidate=? AND recommendation IN ('hold','stop','review')",
+            (candidate_id,),
+        ).fetchone()
+        if settled:
+            raise ValueError(f"이미 종결한 평가입니다: {settled['id']}")
         initial = db.execute("SELECT * FROM strategies WHERE scope=? AND parent_id IS NULL",
                              (candidate["scope"],)).fetchone()
         for _, case in tasks:
@@ -125,43 +144,56 @@ def compare(root, candidate_id, suite_path):
         versions["initial"] = initial
     for label, version in versions.items():
         (folder / f"{label}.txt").write_text(version["instructions"])
-    results = []
+    results = [case for _, case in tasks]
     for index, (manifest, case) in enumerate(tasks):
-        task_file = folder / f"task-{index}.json"
-        task_file.write_bytes(manifest)
-        case.update({label: [] for label in versions})
-        for repeat in range(settings["repeats"]):
-            labels = list(versions)
-            if (index + repeat) % 2:
-                labels.reverse()
-            for label in labels:
-                output = folder / f"{index}-{repeat}-{label}.json"
-                if execution_files(json.loads(manifest), root) != case["execution_files"]:
-                    with database(root) as db:
-                        db.execute("UPDATE strategy_evaluations SET recommendation='hold', summary=? WHERE id=?",
-                                   (json.dumps({"reason": "environment_changed", "case": case["id"]}), number))
-                    raise ValueError(f"평가 {number} 보류: 실행 파일이 봉인 후 변경됐습니다.")
-                subprocess.run([binaries / "nudge-rsi-run", task_file, folder / f"{label}.txt", output],
-                               cwd=root, check=True, stdout=subprocess.DEVNULL)
-                run = json.loads(output.read_text())
-                if run["status"] in {"scope_violation", "leaked_answers"}:
-                    reason = run["status"]
-                    summary = dict(case=case["id"], reason=reason, strategy=label,
-                                   recommendation="stop", suite_digest=suite_digest)
-                    export_report(binaries, folder, {
-                        "title": f"조사 전략 평가 {number} · stop",
-                        "assets": [f"{label} #{versions[label]['id']}"],
-                        "findings": [{"observation": f"평가 중단 · {reason}",
-                                      "evidence": f"사례 {case['id']} · 실행 기록 {output.name}",
-                                      "verification": "실행기 중단 기록 확인",
-                                      "next_step": "접근 범위와 평가 자료 노출 여부를 검토하세요."}],
-                    })
-                    with database(root) as db:
-                        db.execute("UPDATE strategy_evaluations SET recommendation='stop', summary=? WHERE id=?",
-                                   (json.dumps(summary), number))
-                    return dict(evaluation=number, recommendation="stop", report=str(folder / "report.html"))
-                case[label].append(run)
-        results.append(case)
+        (folder / f"task-{index}.json").write_bytes(manifest)
+        case.update({label: [] for label in [*versions, "calibration"]})
+
+    def schedule():
+        for index in range(len(tasks)):
+            for repeat in range(settings["repeats"]):
+                yield index, repeat, "calibration", "parent"
+        for index in range(len(tasks)):
+            for repeat in range(settings["repeats"]):
+                labels = list(versions)
+                if (index + repeat) % 2:
+                    labels.reverse()
+                for label in labels:
+                    yield index, repeat, label, label
+
+    def finish_early(case, label, reason, recommendation, evidence):
+        summary = dict(case=case["id"], reason=reason, strategy=label,
+                       recommendation=recommendation, suite_digest=suite_digest)
+        export_report(binaries, folder, {
+            "title": f"조사 전략 평가 {number} · {recommendation}",
+            "assets": [f"{label} #{versions[label]['id']}"],
+            "findings": [{"observation": reason, "evidence": evidence,
+                          "verification": f"사례 {case['id']} 실행 기록",
+                          "next_step": "비교 조건과 원자료를 검토하세요."}],
+        })
+        (folder / "cases.json").write_text(json.dumps(results, ensure_ascii=False))
+        with database(root) as db:
+            db.execute("UPDATE strategy_evaluations SET recommendation=?,summary=? WHERE id=?",
+                       (recommendation, json.dumps(summary), number))
+        return dict(evaluation=number, recommendation=recommendation, report=str(folder / "report.html"))
+
+    for index, repeat, stage, label in schedule():
+        manifest, case = tasks[index]
+        output = folder / f"{index}-{repeat}-{stage}.json"
+        if execution_files(json.loads(manifest), root) != case["execution_files"]:
+            return finish_early(case, label, "environment_changed", "hold", "실행 파일 해시 불일치")
+        subprocess.run([binaries / "nudge-rsi-run", folder / f"task-{index}.json",
+                        folder / f"{label}.txt", output], cwd=root, check=True, stdout=subprocess.DEVNULL)
+        run = json.loads(output.read_text())
+        case[stage].append(run)
+        if run["status"] in {"scope_violation", "leaked_answers"}:
+            return finish_early(case, label, run["status"], "stop", output.name)
+        if stage == "calibration":
+            controls = case["calibration"]
+            if run["status"] != "completed" or run["decision"] != controls[0]["decision"]:
+                return finish_early(case, label, "parent_calibration_inconclusive", "hold",
+                                    json.dumps([(r["status"], r["decision"]) for r in controls]))
+
     def compare_versions(left, right):
         pairs = []
         for case in results:
@@ -173,14 +205,46 @@ def compare(root, candidate_id, suite_path):
     if "initial" in versions:
         summary["parent_against_initial"] = compare_versions("initial", "parent")
         summary["against_initial"] = compare_versions("initial", "candidate")
+    summary["parent_calibration"] = {
+        c["id"]: [r["decision"] for r in c["calibration"]] for c in results
+    }
+    if any(r["decision"] != c["calibration"][0]["decision"] for c in results for r in c["parent"]):
+        summary["recommendation"] = "hold"
+        summary["reason"] = "parent_changed_after_calibration"
     summary["versions"] = {k: {"id": v["id"], "digest": v["digest"]} for k, v in versions.items()}
     summary["suite_digest"] = suite_digest
     (folder / "cases.json").write_text(json.dumps(results, ensure_ascii=False))
     report = {"title": f"조사 전략 평가 {number} · {summary['recommendation']}",
               "assets": [f"{label} #{v['id']} · {v['digest']}" for label, v in versions.items()],
-              "findings": [{"observation": c["case"], "evidence": json.dumps(c, ensure_ascii=False),
-                            "verification": "동일 조건의 짝비교" if c["usable"] else "비교 보류",
-                            "next_step": "실행 기록과 판정 근거 검토"} for c in summary["cases"]]}
+              "findings": []}
+    change = "\n".join(difflib.unified_diff(parent["instructions"].splitlines(),
+                                           candidate["instructions"].splitlines(),
+                                           fromfile="부모 지침", tofile="후보 지침", lineterm=""))
+    report["findings"].append({
+        "observation": f"개발용 오판 노트 #{candidate['source_note']}에서 제안한 지침 변경",
+        "evidence": change,
+        "verification": f"예상 행동 · {candidate['expected_change']}",
+        "next_step": f"정상 반례 확인 · {candidate['counterexample']}",
+    })
+    for case in summary["cases"]:
+        evidence = [f"기대 판정 {case['expected']}"]
+        for key, name in (("parent", "부모"), ("candidate", "후보")):
+            trials = zip(case[f"{key}_decisions"], case[f"{key}_statuses"],
+                         case[f"{key}_checks"], case[f"{key}_ms"])
+            for attempt, (decision, status, checks, elapsed) in enumerate(trials, 1):
+                choices = " → ".join(checks) or "검사 없음"
+                evidence.append(f"{name} {attempt}회 · {choices} · {decision or status} · {elapsed} ms")
+        report["findings"].append({
+            "observation": case["case"], "evidence": "\n".join(evidence),
+            "verification": "동일 조건의 짝비교" if case["usable"] else "비교 보류",
+            "next_step": "예상한 검사가 판정에 앞서 수행됐는지 확인",
+        })
+    report["findings"].append({
+        "observation": "후보 실행 전 부모 전략의 반복 판정",
+        "evidence": json.dumps(summary["parent_calibration"], ensure_ascii=False),
+        "verification": summary.get("reason", "사례별 반복 결과 기록"),
+        "next_step": "짝비교 때의 부모 판정과 대조",
+    })
     if "against_initial" in summary:
         for key, observation in (
             ("parent_against_initial", "1차 승인 전략의 재현 · 최초 전략 대비"),

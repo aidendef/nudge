@@ -48,8 +48,14 @@ def test_review_promotion_inheritance_and_rollback(tmp_path, monkeypatch):
 
     script = tmp_path / "actor.py"
     script.write_text('''import json, sys
+from pathlib import Path
 p = json.load(sys.stdin)
-if not p["history"]:
+if p["question"] == "unstable":
+    counter = Path(__file__).with_suffix(".count")
+    count = int(counter.read_text()) if counter.exists() else 0
+    counter.write_text(str(count + 1))
+    action = {"decision": "accept" if count % 2 == 0 else "reject"}
+elif not p["history"]:
     action = {"check": "probe-" + p["strategy"]}
 else:
     action = {"decision": "reject" if p["history"][-1]["output"].strip() == "wrong" else "accept"}
@@ -108,6 +114,9 @@ print(json.dumps(action))
         assert Path(result["report"]).is_file()
         detail = client.get(url, headers=headers).json
         summary = detail["strategy_proposals"][0]["evaluations"][0]["summary"]
+        assert summary["parent_calibration"] == {
+            f"round-{generation}-{kind}": ["accept", "accept"] for kind in ("valid", "wrong")
+        }
         assert summary["recovered_regressions"] == 1
         assert ("against_initial" in summary) == (generation == 2)
         if generation == 2:
@@ -121,3 +130,27 @@ print(json.dumps(action))
         compare(tmp_path, candidate, tmp_path / "suite-1.json")
     assert post(review, decision="rollback", reason="restore prior version").json["active"] == case["strategy"]["id"]
     assert start()["strategy"] == case["strategy"]
+
+    unstable_case = start()
+    unstable_task = dict(task, id="unstable-holdout", question="unstable")
+    manifest.write_text(json.dumps(unstable_task))
+    suite["cases"][-1] = dict(manifest=manifest.name, expected="reject")
+    normal_task = dict(task, id="new-normal", question="new normal behavior")
+    normal = tmp_path / "new-normal.json"
+    normal.write_text(json.dumps(normal_task))
+    suite["cases"][0] = dict(manifest=normal.name, expected="accept")
+    suite_file.write_text(json.dumps(suite))
+    seal(tmp_path, unstable_case["strategy"]["id"], suite_file)
+    task.update(id="new-development", question="another independent development observation")
+    dev.write_text(json.dumps(task))
+    evidence = baseline(tmp_path, unstable_case["id"], dev, "reject")["note_id"]
+    proposal = post(unstable_case["url"] + "/strategy-proposals", source_note=evidence,
+                    instructions="v3", expected_change="measure state", counterexample="valid state")
+    assert proposal.status_code == 201
+    outcome = compare(tmp_path, proposal.json["id"], suite_file)
+    assert outcome["recommendation"] == "hold"
+    report_path = Path(outcome["report"])
+    assert "parent_calibration_inconclusive" in report_path.read_text()
+    assert not list(report_path.parent.glob("*-candidate.json"))
+    with pytest.raises(ValueError, match="종결"):
+        compare(tmp_path, proposal.json["id"], suite_file)
