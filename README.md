@@ -46,6 +46,8 @@ The personal workflow runs with your existing agent and the local `nudge-report`
 
 For shared investigations, an administrator runs the workspace server, registers the team's permitted assets and grants scoped access. Connect the agent through the Rust MCP connector. Approving and replaying an automated experiment also requires a trusted observer installed on the server for that asset. [Workspace setup and access guide (Korean)](docs/pilot.md)
 
+Teams can test a proposed change to their investigation instructions on held-out cases, download the comparison as an offline HTML report, and approve or roll back the version used by future investigations. [Team strategy pilot (Korean)](docs/pilot.md#팀-기준-조사-지침-고정)
+
 ## Repository layout
 
 | Path | Contents |
