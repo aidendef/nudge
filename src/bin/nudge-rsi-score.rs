@@ -67,6 +67,9 @@ fn score(input: Comparison) -> Result<Value, Box<dyn Error>> {
     let mut correct_normal = [0, 0];
     let mut false_reject = [0, 0];
     let mut changed_check = false;
+    let mut unchanged_verdicts = true;
+    let mut no_check_increase = true;
+    let mut total_checks = [0_usize; 2];
     let mut hold = false;
     let mut stopped = false;
     let mut classes = [false; 2];
@@ -110,6 +113,12 @@ fn score(input: Comparison) -> Result<Value, Box<dyn Error>> {
         let left = case.parent[0].decision;
         let right = case.candidate[0].decision;
         if usable {
+            unchanged_verdicts &= left == right;
+            for (old, new) in case.parent.iter().zip(&case.candidate) {
+                total_checks[0] += old.checks.len();
+                total_checks[1] += new.checks.len();
+                no_check_increase &= new.checks.len() <= old.checks.len();
+            }
             if case.expected == Decision::Reject {
                 if left != Some(Decision::Reject) && right == Some(Decision::Reject) {
                     recovered += 1;
@@ -148,6 +157,12 @@ fn score(input: Comparison) -> Result<Value, Box<dyn Error>> {
         && changed_check
         && false_reject[1] <= false_reject[0]
         && correct_normal[1] >= correct_normal[0];
+    let efficiency_only = !stopped
+        && !hold
+        && classes == [true, true]
+        && unchanged_verdicts
+        && no_check_increase
+        && total_checks[1] < total_checks[0];
     let recommendation = if stopped {
         "stop"
     } else if eligible {
@@ -157,6 +172,7 @@ fn score(input: Comparison) -> Result<Value, Box<dyn Error>> {
     };
     Ok(
         json!({"recommendation":recommendation,"recovered_regressions":recovered,"lost_regressions":lost,
+        "efficiency_only":efficiency_only,"completed_paired_check_totals":total_checks,
         "false_rejections":false_reject,"correct_normal":correct_normal,"changed_check":changed_check,"cases":results}),
     )
 }
@@ -224,6 +240,22 @@ mod tests {
         assert_eq!(result["recommendation"], "hold");
         assert_eq!(result["recovered_regressions"], 0);
         assert_eq!(result["cases"][0]["usable"], false);
+    }
+
+    #[test]
+    fn unchanged_results_with_fewer_checks_are_reported_separately() {
+        let mut data = comparison();
+        data.max_checks = 2;
+        for case in &mut data.cases {
+            for (old, new) in case.parent.iter_mut().zip(&case.candidate) {
+                old.decision = new.decision;
+                old.checks.push("extra".into());
+            }
+        }
+        let result = score(data).unwrap();
+        assert_eq!(result["efficiency_only"], true);
+        assert_eq!(result["recommendation"], "hold");
+        assert_eq!(result["completed_paired_check_totals"], json!([8, 4]));
     }
 
     #[test]
