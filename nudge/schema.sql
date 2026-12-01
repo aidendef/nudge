@@ -131,3 +131,7 @@ CREATE TABLE IF NOT EXISTS strategy_case_inputs (
     case_id TEXT NOT NULL,
     PRIMARY KEY(scope,digest)
 );
+CREATE TABLE IF NOT EXISTS strategy_expected_checks (
+    strategy INTEGER PRIMARY KEY REFERENCES strategies(id),
+    name TEXT NOT NULL
+);

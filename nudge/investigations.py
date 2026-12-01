@@ -170,6 +170,7 @@ def propose_strategy(number):
     data = input_data()
     instructions = field(data, "instructions", 32000)
     expected = field(data, "expected_change", 1000)
+    expected_check = field(data, "expected_check", 128) if data.get("expected_check") else None
     counterexample = field(data, "counterexample", 1000)
     source = data.get("source_note")
     if not all((instructions, expected, counterexample)) or type(source) is not int:
@@ -204,8 +205,9 @@ def propose_strategy(number):
             abort(400, "현재 전략이 오판한 개발용 실행 근거가 필요합니다.")
         existing = db.execute(
             "SELECT id FROM strategies WHERE parent_id=? AND source_note=? AND instructions=? "
-            "AND expected_change=? AND counterexample=? AND suite_digest=?",
-            (parent["id"], source, instructions, expected, counterexample, sealed["digest"]),
+            "AND expected_change=? AND counterexample=? AND suite_digest=? AND "
+            "(SELECT name FROM strategy_expected_checks WHERE strategy=strategies.id) IS ?",
+            (parent["id"], source, instructions, expected, counterexample, sealed["digest"], expected_check),
         ).fetchone()
         if existing:
             return jsonify(id=existing["id"], parent_id=parent["id"])
@@ -216,6 +218,8 @@ def propose_strategy(number):
             (strategies.digest(instructions), instructions, parent["id"], source, expected,
              counterexample, sealed["digest"], parent["id"]),
         ).fetchone()
+        if expected_check:
+            db.execute("INSERT INTO strategy_expected_checks VALUES (?,?)", (row["id"], expected_check))
         return jsonify(id=row["id"], parent_id=parent["id"]), 201
 
 
@@ -227,6 +231,7 @@ def detail(number):
         strategy = strategies.loaded(db, number)
         proposals = [dict(row) for row in db.execute(
             "SELECT s.id,s.digest,s.parent_id,s.source_note,s.instructions,s.expected_change,"
+            "(SELECT name FROM strategy_expected_checks WHERE strategy=s.id) AS expected_check, "
             "s.counterexample FROM strategies s JOIN notes n ON n.id=s.source_note "
             "WHERE n.investigation_id=? ORDER BY s.id", (number,)
         )]

@@ -33,6 +33,14 @@ def execution_files(task, root):
     return fingerprints
 
 
+def check_selection_changed(name, parent, candidate):
+    if not name or name not in candidate:
+        return False
+    parent_positions = [i for i, check in enumerate(parent) if check == name]
+    candidate_positions = [i for i, check in enumerate(candidate) if check == name]
+    return parent_positions != candidate_positions
+
+
 def read_suite(suite_path, root):
     suite = json.loads(suite_path.read_text())
     tasks = []
@@ -114,6 +122,8 @@ def compare_locked(root, candidate_id, suite_path):
         candidate = db.execute("SELECT * FROM strategies WHERE id=?", (candidate_id,)).fetchone()
         if not candidate or candidate["parent_id"] is None:
             raise ValueError("부모가 있는 후보를 선택하세요.")
+        expected_check = db.execute("SELECT name FROM strategy_expected_checks WHERE strategy=?",
+                                    (candidate_id,)).fetchone()
         parent = db.execute("SELECT * FROM strategies WHERE id=?", (candidate["parent_id"],)).fetchone()
         if candidate["suite_digest"] != suite_digest:
             raise ValueError("사전에 봉인한 사례·정답·조건과 일치하지 않습니다.")
@@ -202,6 +212,18 @@ def compare_locked(root, candidate_id, suite_path):
         return score(binaries, versions[left], versions[right], pairs, settings)
 
     summary = compare_versions("parent", "candidate")
+    expected_name = expected_check["name"] if expected_check else None
+    summary["expected_check"] = expected_name
+    for case in summary["cases"]:
+        recovered = (case["usable"] and case["expected"] == "reject"
+                     and case["parent"] != "reject" and case["candidate"] == "reject")
+        if recovered:
+            pairs = zip(case["parent_checks"], case["candidate_checks"])
+            case["predicted_check_observed"] = all(
+                check_selection_changed(expected_name, left, right) for left, right in pairs
+            )
+            if not case["predicted_check_observed"] and summary["recommendation"] == "review":
+                summary.update(recommendation="hold", reason="predicted_check_unverified")
     if "initial" in versions:
         summary["parent_against_initial"] = compare_versions("initial", "parent")
         summary["against_initial"] = compare_versions("initial", "candidate")
@@ -223,7 +245,7 @@ def compare_locked(root, candidate_id, suite_path):
     report["findings"].append({
         "observation": f"개발용 오판 노트 #{candidate['source_note']}에서 제안한 지침 변경",
         "evidence": change,
-        "verification": f"예상 행동 · {candidate['expected_change']}",
+        "verification": f"예상 검사 {expected_name or '미지정'} · {candidate['expected_change']}",
         "next_step": f"정상 반례 확인 · {candidate['counterexample']}",
     })
     for case in summary["cases"]:
@@ -234,6 +256,9 @@ def compare_locked(root, candidate_id, suite_path):
             for attempt, (decision, status, checks, elapsed) in enumerate(trials, 1):
                 choices = " → ".join(checks) or "검사 없음"
                 evidence.append(f"{name} {attempt}회 · {choices} · {decision or status} · {elapsed} ms")
+        if "predicted_check_observed" in case:
+            outcome = "일치" if case["predicted_check_observed"] else "확인되지 않음"
+            evidence.append(f"예상 검사 선택·순서 변화 · {outcome}")
         report["findings"].append({
             "observation": case["case"], "evidence": "\n".join(evidence),
             "verification": "동일 조건의 짝비교" if case["usable"] else "비교 보류",
@@ -242,7 +267,7 @@ def compare_locked(root, candidate_id, suite_path):
     report["findings"].append({
         "observation": "후보 실행 전 부모 전략의 반복 판정",
         "evidence": json.dumps(summary["parent_calibration"], ensure_ascii=False),
-        "verification": summary.get("reason", "사례별 반복 결과 기록"),
+        "verification": "짝비교 중 부모 판정 변화" if summary.get("reason") == "parent_changed_after_calibration" else "사례별 반복 결과 기록",
         "next_step": "짝비교 때의 부모 판정과 대조",
     })
     if "against_initial" in summary:

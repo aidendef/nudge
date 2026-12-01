@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from nudge.rsi import baseline, compare, seal
+from nudge.rsi import baseline, check_selection_changed, compare, seal
 from nudge.store import register
 from nudge.strategies import initialize
 from nudge.web import create_app, grant
@@ -99,7 +99,7 @@ print(json.dumps(action))
         dev.write_text(json.dumps(task))
         evidence = baseline(tmp_path, case["id"], dev, "reject")["note_id"]
         result = post(url + "/strategy-proposals", source_note=evidence, instructions=f"v{generation}",
-                      expected_change="Inspect the new invariant", counterexample="Normal replacement")
+                      expected_check=f"probe-v{generation}", expected_change="Inspect the new invariant", counterexample="Normal replacement")
         assert result.status_code == 201
         candidate = result.json["id"]
         review = f"{url}/strategies/{candidate}/review"
@@ -117,6 +117,7 @@ print(json.dumps(action))
         assert summary["parent_calibration"] == {
             f"round-{generation}-{kind}": ["accept", "accept"] for kind in ("valid", "wrong")
         }
+        assert summary["cases"][1]["predicted_check_observed"]
         assert summary["recovered_regressions"] == 1
         assert ("against_initial" in summary) == (generation == 2)
         if generation == 2:
@@ -154,3 +155,13 @@ print(json.dumps(action))
     assert not list(report_path.parent.glob("*-candidate.json"))
     with pytest.raises(ValueError, match="종결"):
         compare(tmp_path, proposal.json["id"], suite_file)
+
+@pytest.mark.parametrize(("expected", "old", "new", "changed"), [
+    ("state", ["exit"], ["exit", "state"], True),
+    ("state", ["exit", "state"], ["state", "exit"], True),
+    ("state", ["state", "exit"], ["state", "size"], False),
+    ("state", ["exit"], ["size"], False),
+    (None, ["exit"], ["state"], False),
+])
+def test_recovered_case_needs_predicted_check_change(expected, old, new, changed):
+    assert check_selection_changed(expected, old, new) is changed

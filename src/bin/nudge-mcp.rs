@@ -47,6 +47,7 @@ struct StrategyProposal {
     source_note: u64,
     instructions: String,
     expected_change: String,
+    expected_check: Option<String>,
     counterexample: String,
 }
 

@@ -2,7 +2,7 @@
 <body><header><strong>Nudge<span>.</span></strong><a href="/">워크스페이스</a></header><main>
 <nav>{{case.target_id}} / {{methods[case.method]}}</nav><h1>{{case.subject}}</h1><p>{{case.author}} · {{case.created}} UTC · 기준 커밋 <code>{{case.revision[:12]}}</code></p>
 {% if strategy %}<details><summary>이 조사에 적용된 전략 · <code>{{strategy.digest[:12]}}</code></summary><pre>{{strategy.instructions}}</pre></details>{% else %}<p>기록된 조사 전략 없음</p>{% endif %}
-{% for proposal in proposals %}<details><summary>조사 전략 후보 #{{proposal.id}}</summary><p>근거 #{{proposal.source_note}} · 예상 변화 {{proposal.expected_change}} · 반례 {{proposal.counterexample}}</p><pre>{{proposal.diff}}</pre>
+{% for proposal in proposals %}<details><summary>조사 전략 후보 #{{proposal.id}}</summary><p>근거 #{{proposal.source_note}} · 예상 검사 {{proposal.expected_check or "미지정"}} · 예상 변화 {{proposal.expected_change}} · 반례 {{proposal.counterexample}}</p><pre>{{proposal.diff}}</pre>
 {% for e in proposal.evaluations %}<p>평가 #{{e.id}} · {{e.recommendation}}</p><pre>{{e.summary|tojson(indent=2)}}</pre>{% endfor %}
 {% for r in proposal.reviews %}<p>{{r.action}} · {{r.reviewer}} · {{r.reason}}</p>{% endfor %}
 {% if user.role == 'reviewer' %}<form method="post" action="/investigations/{{case.id}}/strategies/{{proposal.id}}/review">
