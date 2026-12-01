@@ -42,6 +42,16 @@ You can also ask the agent to interview you about a recent incident. Open the HT
 
 The personal workflow runs with your existing agent and the local `nudge-report` binary. If the agent cannot find the binary, add Cargo's install directory (usually `~/.cargo/bin`) to PATH and reopen the agent.
 
+## Review a public GitHub pull request
+
+With Python 3, Git and the skill installed, open Claude Code or Codex in the directory where you want to keep the review and ask:
+
+> Use Nudge to review https://github.com/google/go-github/pull/4736. Check how the request body changes and save the findings to google-pr.html.
+
+Replace the URL with a public PR from your chosen organization. The skill fetches the PR head and its merge base and records both revisions with the local diff. Anonymous GitHub API rate limits apply.
+
+To prepare the snapshot yourself, run `python3 ~/.claude/skills/nudge/scripts/public_pr.py https://github.com/google/go-github/pull/4736` in the desired directory. For Codex use `~/.agents/skills/nudge/scripts/public_pr.py`. Open the printed folder to inspect the PR metadata and diff or ask the skill to review it.
+
 ## Shared team workspace
 
 For shared investigations, an administrator runs the workspace server, registers the team's permitted assets and grants scoped access. Connect the agent through the Rust MCP connector. Approving and replaying an automated experiment also requires a trusted observer installed on the server for that asset. [Workspace setup and access guide (Korean)](docs/pilot.md)

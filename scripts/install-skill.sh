@@ -7,8 +7,9 @@ case "${1:-}" in
 esac
 cd "$(dirname "$0")/.."
 cargo install --locked --no-default-features --path . --bin nudge-report
-mkdir -p "$skill_dir"
+mkdir -p "$skill_dir/scripts"
 cp .agents/skills/nudge/SKILL.md "$skill_dir/SKILL.md"
+cp .agents/skills/nudge/scripts/public_pr.py "$skill_dir/scripts/public_pr.py"
 echo "Installed $skill_dir/SKILL.md. Open a new agent session in your project."
 if ! command -v nudge-report >/dev/null; then
   echo "Add ${CARGO_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}/bin to PATH before starting the agent."

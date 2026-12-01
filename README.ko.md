@@ -51,6 +51,16 @@ cd nudge
 
 이 방식은 Nudge 서버나 MCP 접속 키 없이 동작합니다. 공유할 때는 보고서에 포함된 파일 경로와 측정 결과를 확인한 뒤 HTML 파일을 전달하세요.
 
+## 공개 GitHub PR 검토하기
+
+Python 3과 Git이 설치된 환경에서 스킬을 설치한 뒤, 자산을 보관할 폴더에서 Claude Code 또는 Codex에 다음처럼 요청하세요.
+
+> Nudge로 https://github.com/google/go-github/pull/4736 변경을 검토해 줘. 요청 본문이 어떻게 달라지는지 확인하고 google-pr.html로 저장해 줘.
+
+원하는 조직·프로젝트의 공개 PR URL로 바꿔 사용할 수 있습니다. 스킬은 비교 시작점과 PR 작성자의 커밋을 고정해 내려받습니다. 공개 GitHub API의 익명 요청 한도가 적용됩니다.
+
+터미널에서 먼저 준비하려면 보관할 폴더에서 `python3 ~/.claude/skills/nudge/scripts/public_pr.py https://github.com/google/go-github/pull/4736`을 실행하세요. Codex 설치 경로는 `~/.agents/skills/nudge/scripts/public_pr.py`입니다. 출력된 폴더에서 PR 정보와 실제 변경 내용을 확인하고 스킬에 검토를 요청할 수 있습니다.
+
 ## 팀과 함께 사용할 때
 
 사내 서버와 MCP 연결을 준비하세요. 자동 실험의 승인·재현에는 관리자가 대상에 맞는 관측기를 서버에 설치해야 합니다. 여러 사람이 같은 조사를 이어서 검토하거나 권한별로 승인 이력을 공유하려면 웹 워크스페이스와 Rust MCP 커넥터를 연결할 수 있습니다. [사내 파일럿 설치·초대·MCP 연결 안내](docs/pilot.md)
