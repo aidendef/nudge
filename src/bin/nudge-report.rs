@@ -125,8 +125,21 @@ fn render(report: Report) -> Result<String, &'static str> {
     Ok(html)
 }
 
+const HELP: &str = r#"Usage: nudge-report OUTPUT.html < report.json
+
+Read one JSON report from stdin and write a new offline HTML file.
+Existing reports are preserved. Try this in an empty directory:
+
+nudge-report review.html <<'JSON'
+{"language":"en","title":"First review","assets":["Interview notes"],"findings":[{"observation":"A reviewer requested more context.","evidence":"Interview notes, item 1","next_step":"Ask which detail would help."}]}
+JSON"#;
+
 fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        println!("{HELP}");
+        return Ok(());
+    }
     if args.len() != 1 {
         return Err("사용법: nudge-report 결과.html < 조사결과.json".into());
     }

@@ -54,3 +54,15 @@ def test_interview_report_without_files_or_project_type(tmp_path):
     html = output.read_text()
     assert "판단 기준" in html and "&lt;도움 없이&gt;" in html
     assert "진행자 인터뷰" in html and "미검증" in html
+
+
+def test_report_help_example(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    cli = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(root / "Cargo.toml"),
+           "--bin", "nudge-report", "--"]
+    help_text = subprocess.check_output([*cli, "--help"], cwd=tmp_path, text=True)
+    assert subprocess.check_output([*cli, "-h"], cwd=tmp_path, text=True) == help_text
+    assert not list(tmp_path.iterdir())
+    payload = help_text.split("<<'JSON'\n", 1)[1].split("\nJSON", 1)[0]
+    subprocess.run([*cli, "review.html"], input=payload, text=True, cwd=tmp_path, check=True)
+    assert json.loads(payload)["title"] in (tmp_path / "review.html").read_text()
