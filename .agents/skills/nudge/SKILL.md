@@ -11,7 +11,7 @@ description: Inspect permitted company assets, interview a colleague, or investi
 
 영어 요청은 최상위 JSON에 `"language":"en"`을 넣고 사용자의 언어로 작성한다. 한국어 보고서의 기본값은 `ko`이다.
 
-관찰한 사실마다 근거 위치(파일·커밋·측정값 등)와 다음 행동을 작성한다. 실제 검증을 수행했을 때만 verification을 채운다. 원문 전체나 비밀값은 보고서에서 제외한다. 아래 구조의 JSON을 표준입력으로 `nudge-report <출력.html>`에 전달한다. 고객에게는 생성된 HTML 경로를 전달한다. 중간 JSON 저장은 선택 사항이다. 실행 파일은 Nudge 저장소에서 `cargo install --locked --no-default-features --path . --bin nudge-report`로 설치하거나 빌드된 `target/release/nudge-report`를 사용한다.
+관찰한 사실마다 근거 위치(파일·커밋·측정값 등)와 다음 행동을 작성한다. 실제 검증을 수행했을 때만 verification을 채운다. 원문 전체나 비밀값은 보고서에서 제외한다. 아래 구조의 JSON을 표준입력으로 `nudge-report <출력.html>`에 전달한다. 고객에게는 생성된 HTML 경로를 전달한다. 중간 JSON 저장은 선택 사항이다. 설치 후 PATH에서 명령을 찾지 못하면 Cargo 설치 경로의 실행 파일(기본 `~/.cargo/bin/nudge-report`)을 직접 호출한다. 실행 파일은 Nudge 저장소에서 `cargo install --locked --no-default-features --path . --bin nudge-report`로 설치하거나 빌드된 `target/release/nudge-report`를 사용한다.
 
 ```json
 {"title":"조사 제목","assets":["사용자가 선택한 자산과 버전"],"findings":[{"observation":"관찰한 사실","evidence":"근거 위치 및 측정값","next_step":"다음에 할 일","verification":null}]}
