@@ -11,7 +11,7 @@ RUN useradd --uid 10001 --no-create-home pilot && mkdir .nudge && chown pilot:pi
 COPY pyproject.toml LICENSE ./
 COPY nudge nudge
 RUN pip install --no-cache-dir .
-COPY --from=engine /src/target/release/nudge-engine target/release/nudge-engine
+COPY --from=engine /src/target/release/nudge-engine /src/target/release/nudge-rsi-score /src/target/release/nudge-rsi-run /src/target/release/nudge-report target/release/
 COPY --from=engine /src/target/release/nudge-mcp /usr/local/bin/nudge-mcp
 COPY deploy/start.sh /usr/local/bin/start-nudge
 USER pilot

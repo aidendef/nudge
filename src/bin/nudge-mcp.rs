@@ -41,6 +41,15 @@ struct Asset {
     path: String,
 }
 
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+struct StrategyProposal {
+    number: u64,
+    source_note: u64,
+    instructions: String,
+    expected_change: String,
+    counterexample: String,
+}
+
 impl Nudge {
     async fn send(&self, path: &str, body: Option<Value>, query: &[(&str, &str)]) -> Reply {
         let url = self.base.join(path).map_err(|e| e.to_string())?;
@@ -77,6 +86,17 @@ impl Nudge {
     async fn investigation(&self, Parameters(p): Parameters<Case>) -> Reply {
         self.send(&format!("investigations/{}", p.number), None, &[])
             .await
+    }
+    #[tool(
+        description = "Propose revised next-check instructions from a recorded failure. A proposal never activates the strategy."
+    )]
+    async fn propose_strategy(&self, Parameters(p): Parameters<StrategyProposal>) -> Reply {
+        self.send(
+            &format!("investigations/{}/strategy-proposals", p.number),
+            Some(json!(p)),
+            &[],
+        )
+        .await
     }
     #[tool(description = "Read a listed asset at the investigation's pinned Git commit.")]
     async fn read_asset(&self, Parameters(p): Parameters<Asset>) -> Reply {

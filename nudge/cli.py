@@ -18,6 +18,19 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("register", "baseline"):
         commands.add_parser(name).add_argument("manifest", type=Path)
+    probe = commands.add_parser("strategy-baseline", help="기준 지침으로 개발용 사례 판정 기록")
+    probe.add_argument("investigation", type=int)
+    probe.add_argument("manifest", type=Path)
+    probe.add_argument("--expected", choices=["accept", "reject"], required=True)
+    seal = commands.add_parser("strategy-seal", help="후보 작성 전 평가 묶음 봉인")
+    seal.add_argument("parent", type=int)
+    seal.add_argument("suite", type=Path)
+    compare = commands.add_parser("strategy-compare", help="봉인된 사례 묶음에서 전략 비교")
+    compare.add_argument("candidate", type=int)
+    compare.add_argument("suite", type=Path)
+    strategy = commands.add_parser("strategy-init", help="팀의 첫 조사 전략 등록")
+    strategy.add_argument("scope")
+    strategy.add_argument("instructions", type=Path)
     commands.add_parser("status", help="서버 운영자용 전체 대상 현황")
     viewer = commands.add_parser(
         "invite", help="개인별 읽기 전용 접속 키 발급 또는 교체"
@@ -41,7 +54,23 @@ def main():
     args = parser.parse_args()
     root = Path.cwd().resolve()
     try:
-        if args.command == "register":
+        if args.command == "strategy-baseline":
+            from .rsi import baseline as strategy_baseline
+
+            print(json.dumps(strategy_baseline(root, args.investigation, args.manifest, args.expected)))
+        elif args.command == "strategy-seal":
+            from .rsi import seal
+
+            print(seal(root, args.parent, args.suite))
+        elif args.command == "strategy-compare":
+            from .rsi import compare
+
+            print(json.dumps(compare(root, args.candidate, args.suite), ensure_ascii=False))
+        elif args.command == "strategy-init":
+            from .strategies import initialize
+
+            print(json.dumps(initialize(root, args.scope, args.instructions)))
+        elif args.command == "register":
             target = load_target(root, args.manifest)
             print(register(root, target), target["commit"])
         elif args.command == "baseline":

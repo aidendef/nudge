@@ -1,6 +1,13 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{case.subject}} · Nudge</title><link rel="stylesheet" href="/static/workspace.css"></head>
 <body><header><strong>Nudge<span>.</span></strong><a href="/">워크스페이스</a></header><main>
 <nav>{{case.target_id}} / {{methods[case.method]}}</nav><h1>{{case.subject}}</h1><p>{{case.author}} · {{case.created}} UTC · 기준 커밋 <code>{{case.revision[:12]}}</code></p>
+{% if strategy %}<details><summary>이 조사에 적용된 전략 · <code>{{strategy.digest[:12]}}</code></summary><pre>{{strategy.instructions}}</pre></details>{% else %}<p>기록된 조사 전략 없음</p>{% endif %}
+{% for proposal in proposals %}<details><summary>조사 전략 후보 #{{proposal.id}}</summary><p>근거 #{{proposal.source_note}} · 예상 변화 {{proposal.expected_change}} · 반례 {{proposal.counterexample}}</p><pre>{{proposal.diff}}</pre>
+{% for e in proposal.evaluations %}<p>평가 #{{e.id}} · {{e.recommendation}}</p><pre>{{e.summary|tojson(indent=2)}}</pre>{% endfor %}
+{% for r in proposal.reviews %}<p>{{r.action}} · {{r.reviewer}} · {{r.reason}}</p>{% endfor %}
+{% if user.role == 'reviewer' %}<form method="post" action="/investigations/{{case.id}}/strategies/{{proposal.id}}/review">
+<label>검토 근거 <input name="reason" required maxlength="1000"></label>
+<button name="decision" value="approve">팀 전략으로 승격</button><button name="decision" value="reject">기각</button><button name="decision" value="rollback">부모 전략으로 복구</button></form>{% endif %}</details>{% endfor %}
 <h2>조사 기록</h2>{% for note in notes %}<article id="note-{{note.id}}"><strong>{{note.kind}} #{{note.id}}</strong> · {{note.author}}<p>{{note.body}}</p>{% if note.kind == "자산" and "\t" in note.body %}<a href="/investigations/{{case.id}}/asset?path={{note.body.split("\t")[-1]|urlencode}}">근거 파일 열기</a>{% endif %}</article>{% endfor %}
 {% if user.role != 'viewer' %}<form method="post" action="/investigations/{{case.id}}/notes"><label for="body">답변 또는 관찰한 내용</label><textarea id="body" name="body" required maxlength="3000"></textarea><button>기록 추가</button></form>{% endif %}<h2>개선 실험</h2>{% if user.role != 'viewer' %}<form method="post" action="/investigations/{{case.id}}/analyze"><button>자산 측정 및 개선안 찾기</button></form>{% endif %}
 {% set states={'proposed':'승인 대기','running':'실행 중','saving':'적용 중','cancelled':'취소','verified':'검증 통과','adopted':'채택','rejected':'기각','failed':'실행 실패','hold':'추가 측정'} %}

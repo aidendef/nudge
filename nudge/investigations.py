@@ -1,3 +1,4 @@
+import difflib
 import hashlib
 import json
 from flask import (
@@ -10,6 +11,7 @@ from flask import (
     request,
 )
 
+from . import strategies
 from .store import database
 from .targets import asset_home, git
 
@@ -121,6 +123,9 @@ def start():
             ),
         ).fetchone()[0]
 
+        strategies.pin(db, number, manifest)
+        strategy = strategies.loaded(db, number)
+
         def note(kind, body):
             db.execute(
                 "INSERT INTO notes(investigation_id,author,kind,body) VALUES (?,?,?,?)",
@@ -150,7 +155,7 @@ def start():
                 "질문",
                 "가장 최근에 문제가 드러난 사례에서 어떤 결과를 기대했고 실제로 무엇을 보셨나요?",
             )
-    result = dict(id=number, url=f"/investigations/{number}")
+    result = dict(id=number, url=f"/investigations/{number}", strategy=strategy)
     if method == "discovery":
         from .experiments import record_analysis
 
@@ -158,11 +163,85 @@ def start():
     return (jsonify(result), 201) if request.is_json else redirect(result["url"])
 
 
+
+@workspace.post("/investigations/<int:number>/strategy-proposals")
+def propose_strategy(number):
+    request.max_content_length = 256 * 1024
+    data = input_data()
+    instructions = field(data, "instructions", 32000)
+    expected = field(data, "expected_change", 1000)
+    counterexample = field(data, "counterexample", 1000)
+    source = data.get("source_note")
+    if not all((instructions, expected, counterexample)) or type(source) is not int:
+        abort(400, "근거 노트와 후보 지침, 예상 행동 변화, 반례가 필요합니다.")
+    with database(current_app.config["ROOT"]) as db:
+        db.execute("BEGIN IMMEDIATE")
+        user = actor(db)
+        checked_case(db, visible(db, user), number)
+        if user["role"] == "viewer":
+            abort(403)
+        parent = strategies.loaded(db, number)
+        if not parent:
+            abort(409, "기준 전략을 고정한 조사에서 제안하세요.")
+        ancestor = db.execute(
+            "WITH RECURSIVE lineage(id,parent_id,digest) AS ("
+            "SELECT id,parent_id,digest FROM strategies WHERE id=? UNION ALL "
+            "SELECT s.id,s.parent_id,s.digest FROM strategies s JOIN lineage l ON s.id=l.parent_id) "
+            "SELECT 1 FROM lineage WHERE digest=?", (parent["id"], strategies.digest(instructions)),
+        ).fetchone()
+        if ancestor:
+            abort(400, "계보에 이미 있는 지침입니다. 이전 지침으로 돌아가려면 복구를 사용하세요.")
+        sealed = db.execute(
+            "SELECT digest FROM strategy_seals WHERE parent=? ORDER BY id DESC LIMIT 1",
+            (parent["id"],),
+        ).fetchone()
+        if not sealed:
+            abort(409, "검토자가 평가 묶음을 먼저 봉인해야 합니다.")
+        if not db.execute(
+            "SELECT 1 FROM strategy_development_runs WHERE note=? AND investigation=? AND strategy=? "
+            "AND status='completed' AND decision != expected", (source, number, parent["id"]),
+        ).fetchone():
+            abort(400, "현재 전략이 오판한 개발용 실행 근거가 필요합니다.")
+        existing = db.execute(
+            "SELECT id FROM strategies WHERE parent_id=? AND source_note=? AND instructions=? "
+            "AND expected_change=? AND counterexample=? AND suite_digest=?",
+            (parent["id"], source, instructions, expected, counterexample, sealed["digest"]),
+        ).fetchone()
+        if existing:
+            return jsonify(id=existing["id"], parent_id=parent["id"])
+        row = db.execute(
+            "INSERT INTO strategies(scope,digest,instructions,parent_id,source_note,"
+             "expected_change,counterexample,suite_digest) SELECT scope,?,?,?,?,?,?,? FROM strategies "
+            "WHERE id=? RETURNING id",
+            (strategies.digest(instructions), instructions, parent["id"], source, expected,
+             counterexample, sealed["digest"], parent["id"]),
+        ).fetchone()
+        return jsonify(id=row["id"], parent_id=parent["id"]), 201
+
+
 @workspace.get("/investigations/<int:number>")
 def detail(number):
     with database(current_app.config["ROOT"]) as db:
         user = actor(db)
         case = checked_case(db, visible(db, user), number)
+        strategy = strategies.loaded(db, number)
+        proposals = [dict(row) for row in db.execute(
+            "SELECT s.id,s.digest,s.parent_id,s.source_note,s.instructions,s.expected_change,"
+            "s.counterexample FROM strategies s JOIN notes n ON n.id=s.source_note "
+            "WHERE n.investigation_id=? ORDER BY s.id", (number,)
+        )]
+        for proposal in proposals:
+            proposal["evaluations"] = [dict(r, summary=json.loads(r["summary"])) for r in db.execute(
+                "SELECT * FROM strategy_evaluations WHERE candidate=? ORDER BY id DESC", (proposal["id"],)
+            )]
+            proposal["reviews"] = [dict(r) for r in db.execute(
+                "SELECT * FROM strategy_reviews WHERE candidate=? ORDER BY id", (proposal["id"],)
+            )]
+            proposal["diff"] = "".join(difflib.unified_diff(
+                strategy["instructions"].splitlines(keepends=True),
+                proposal["instructions"].splitlines(keepends=True),
+                fromfile="parent", tofile="candidate",
+            ))
         notes = [
             dict(r)
             for r in db.execute(
@@ -177,10 +256,12 @@ def detail(number):
             )
         ]
     if request.accept_mimetypes.best == "application/json":
-        return jsonify(investigation=case, notes=notes, experiments=experiments)
+        return jsonify(investigation=case, notes=notes, experiments=experiments, strategy=strategy, strategy_proposals=proposals)
     return render_template(
         "investigation.html",
         case=case,
+        strategy=strategy,
+        proposals=proposals,
         notes=notes,
         user=user,
         methods=METHODS,
@@ -213,12 +294,12 @@ def add_note(number):
             ):
                 abort(400, "이 조사에 속한 근거 번호가 필요합니다.")
             body = f"[근거 {reference}] {body}"
-        db.execute(
+        cursor = db.execute(
             "INSERT INTO notes(investigation_id,author,kind,body) VALUES (?,?,?,?)",
             (number, user["name"], kind, body),
         )
     return (
-        jsonify(id=number) if request.is_json else redirect(f"/investigations/{number}")
+        jsonify(id=number, note_id=cursor.lastrowid) if request.is_json else redirect(f"/investigations/{number}")
     )
 
 
@@ -249,3 +330,51 @@ def asset(number):
     ):
         abort(422, "파일 미리보기 한도는 64 KiB입니다.")
     return jsonify(path=path, revision=case["revision"], content=git(repo, "show", ref))
+
+
+@workspace.post("/investigations/<int:number>/strategies/<int:candidate>/review")
+def review_strategy(number, candidate):
+    data = input_data()
+    decision = field(data, "decision", 12)
+    reason = field(data, "reason", 1000)
+    if decision not in {"approve", "rollback", "reject"} or not reason:
+        abort(400)
+    with database(current_app.config["ROOT"]) as db:
+        db.execute("BEGIN IMMEDIATE")
+        user = actor(db)
+        checked_case(db, visible(db, user), number)
+        if user["role"] != "reviewer":
+            abort(403)
+        row = db.execute(
+            "SELECT s.*,a.strategy_id AS active FROM strategies s JOIN notes n ON n.id=s.source_note "
+            "JOIN active_strategies a ON a.scope=s.scope WHERE n.investigation_id=? AND s.id=?",
+            (number, candidate),
+        ).fetchone()
+        if not row:
+            abort(404)
+        evaluation = None
+        selected = row["active"]
+        if decision == "rollback":
+            if row["active"] != candidate:
+                abort(409)
+            selected = row["parent_id"]
+        else:
+            if row["active"] != row["parent_id"]:
+                abort(409, "부모 전략이 현재 활성 전략과 다릅니다.")
+            evaluation = db.execute(
+                "SELECT id,recommendation FROM strategy_evaluations WHERE candidate=? ORDER BY id DESC LIMIT 1",
+                (candidate,),
+            ).fetchone()
+            if decision == "approve":
+                if not evaluation or evaluation["recommendation"] != "review":
+                    abort(409, "승격 기준을 통과한 비교 결과가 필요합니다.")
+                selected = candidate
+            if evaluation and db.execute("SELECT 1 FROM strategy_reviews WHERE evaluation=?",
+                                         (evaluation["id"],)).fetchone():
+                abort(409, "이 평가에 대한 검토가 이미 기록됐습니다.")
+        db.execute("UPDATE active_strategies SET strategy_id=? WHERE scope=?", (selected, row["scope"]))
+        db.execute("INSERT INTO strategy_reviews(scope,previous,selected,evaluation,reviewer,reason,action,candidate) "
+                   "VALUES (?,?,?,?,?,?,?,?)",
+                   (row["scope"], row["active"], selected, evaluation["id"] if evaluation else None,
+                    user["name"], reason, decision, candidate))
+    return jsonify(active=selected) if request.is_json else redirect(f"/investigations/{number}")
