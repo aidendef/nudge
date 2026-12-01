@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**
+!pyproject.toml
+!nudge/
+!nudge/**
+!targets/
+!targets/**
+!scripts/
+!scripts/promtool.sh
+!deploy/
+!deploy/**
+**/__pycache__/

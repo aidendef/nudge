@@ -1,0 +1,19 @@
+services:
+  nudge:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:8876:8765"
+    volumes:
+      - pilot-data:/app/.nudge
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 160
+    mem_limit: 1500m
+    restart: unless-stopped
+volumes:
+  pilot-data:

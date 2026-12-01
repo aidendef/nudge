@@ -1,0 +1,62 @@
+# 사내 파일럿 사용법
+
+## 직접 열기
+
+macOS Apple Silicon 또는 Linux amd64/arm64에서 Git, curl, shasum, uv, Rust와 Cargo를 준비한다. 저장소 루트에서 다음 명령을 실행하면 두 예제의 기준 버전과 검사 도구를 준비하고 로컬 검토자 화면을 연다.
+
+```sh
+./scripts/pilot.sh
+```
+
+워크스페이스에서 프로젝트를 선택한다. **자산 조사**는 입력 없이 시작하며 허용 자산 목록과 기준 측정에서 첫 실험안을 자동으로 작성한다. **인터뷰 시작**은 최근 사례에 대한 질문을 남긴다. **직접 요청**은 입력한 요청을 조사 제목으로 보존한다. 근거 파일은 등록된 커밋에서 읽고, 사람이 입력한 설명에는 작성자와 진술 표시가 붙는다.
+
+조사에서 **자산 측정 및 개선안 찾기**를 누르면 해당 자산의 관측기로 기준을 측정한다. 검토자는 파일 차이와 합격 기준을 확인한 뒤 **승인하고 재생**한다. 검증 결과를 보고 **채택**하면 패치가 적용된 독립 Git 작업본, 전후 측정값, 패치와 재현 안내가 서버의 `.nudge/runs/<실험 번호>/`에 남는다. 패치는 웹에서 내려받을 수 있다. 원본 병합은 각 팀의 코드 리뷰 절차를 따른다.
+
+## 사내 공유
+
+관리자는 단일 서버의 전용 계정과 영속 디스크에 작업공간을 둔다. 사내 HTTPS 역방향 프록시를 관리하는 서버에서 다음과 같이 시작한다. 프록시는 사내 도메인의 TLS를 종료하고 같은 호스트의 `127.0.0.1:8765`로 전달한다. 동기식 실험 요청의 프록시 타임아웃은 130초 이상으로 둔다. 이 설정에서는 HTTPS 쿠키를 사용한다.
+
+```sh
+./scripts/pilot.sh --https-proxy --port 8765
+```
+
+다른 터미널에서 개인별 키를 발급한다. 이름은 회사 내 고유 식별자를 사용한다. 같은 이름으로 재발급하면 이전 키가 무효화된다. 사용자는 사내 URL을 열고 전달받은 개인 키로 로그인한다. 서버 콘솔은 운영자만 사용한다.
+
+```sh
+.venv/bin/nudge invite developer-01 nudge/engineering/backend --role member
+.venv/bin/nudge invite sre-reviewer nudge/engineering/sre --role reviewer
+.venv/bin/nudge invite engineering-review nudge/engineering --role reviewer
+.venv/bin/nudge invite company-view nudge --role viewer
+.venv/bin/nudge revoke developer-01
+```
+
+범위는 회사, 회사/조직, 회사/조직/팀으로 지정한다. viewer는 읽기, member는 조사·진술·측정, reviewer는 이에 더해 실험 승인·기각·채택을 할 수 있다. 데이터베이스와 실행 산출물 디렉터리를 함께 백업한다. 파일럿의 실행 대상은 관리자가 원본과 테스트 명령을 검토하고 등록한 신뢰 가능한 저장소다. 임시 체크아웃은 파일 변경을 분리하며 프로세스는 서버 계정의 권한으로 동작한다.
+
+### 컨테이너 배포
+
+Linux 사내 서버에서 `docker compose up -d --build`를 실행한다. 같은 서버의 HTTPS 프록시는 `127.0.0.1:8876`으로 전달한다. `docker compose exec nudge nudge invite <개인ID> nudge/engineering/backend --role member`로 팀원을 초대한다. 레지스트리와 채택된 작업본은 Compose의 pilot-data 볼륨에 남는다. 재배포할 때도 같은 프로젝트 이름과 볼륨을 사용한다.
+
+## AI 에이전트에서 시작하기
+
+에이전트를 실행하는 기기에서 `cargo install --locked --path . --bin nudge-mcp`를 실행해 Rust 커넥터를 설치한다. MCP 서버 명령으로 `nudge-mcp`의 절대 경로를 등록한다. 서버와 같은 기기에서는 `target/release/nudge-mcp`를 바로 쓸 수 있다. 개인 키는 호스트의 비밀 환경변수로 공급한다. MCP는 stdio로 에이전트와 통신하고 사내 인스턴스에는 HTTPS로 연결한다. 사용자 에이전트에 [Nudge 스킬](../.agents/skills/nudge/SKILL.md)을 추가하면 다음처럼 요청할 수 있다.
+
+> 우리 팀 프로젝트를 살펴보고 현재 자료에서 확인할 수 있는 개선 과제를 찾아줘. 판단에 필요한 정보가 부족하면 나에게 질문해 줘.
+
+| MCP 설정 | 값 |
+|---|---|
+| 명령 | 설치된 `nudge-mcp` 실행 파일의 절대 경로 |
+| `NUDGE_URL` | 사내 HTTPS 기본 URL 또는 로컬 `http://127.0.0.1:8765` |
+| `NUDGE_TOKEN` | 해당 사용자의 개인 키 |
+| `NUDGE_CA_CERT` (선택) | 사내 CA가 기기의 기본 신뢰 저장소에 없을 때 사용할 PEM 루트 인증서 경로 |
+
+에이전트는 workspace, start, investigation, read_asset, note, analyze를 사용한다. 조사 번호와 웹 경로는 같은 서버의 같은 기록을 가리킨다. 사용자 에이전트의 모델이 인터뷰와 요청 해석을 담당한다. 웹에는 최근 진행·실패·다음 작업 조회도 있다. 지원되는 Mac에서 온디바이스 질문 분류를 사용하려면 `swiftc nudge/assistant.swift -o .nudge/assistant-local`로 설치한다. 기본 웹 조회는 모델 없이도 쓸 수 있다.
+
+## 검증과 재현
+
+```sh
+uv pip install --python .venv/bin/python -e ".[test]"
+PATH="$PWD/.venv/bin:$PATH" .venv/bin/python -m pytest -q tests
+.venv/bin/nudge reproduce 3
+```
+
+재현 명령의 숫자는 웹에 표시된 실험 번호로 바꾼다. 등록된 백엔드에서는 동일 응답 해시·SQL 횟수와 메모리 표본, SRE에서는 합성 장애의 발생·회복 구간과 기존 규칙 테스트를 확인한다. 두 관측기는 해당 예제에 맞춰 제공된다. 다른 저장소도 자산과 근거를 조사할 수 있고, 적용할 관측기가 없으면 추가 측정 상태가 된다.

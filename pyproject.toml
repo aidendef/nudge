@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nudge-local"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Local target registry for Nudge"
+dependencies = ["Flask>=3.1.2,<4", "waitress>=3,<4"]
+
+[project.optional-dependencies]
+test = ["mcp>=1.12,<2", "httpx>=0.27,<1", "pytest==8.4.2"]
+
+[project.scripts]
+nudge = "nudge.cli:main"
+
+
+[tool.setuptools]
+packages = ["nudge"]
+
+[tool.setuptools.package-data]
+nudge = ["schema.sql", "templates/*.html", "static/*.css", "assistant.swift"]

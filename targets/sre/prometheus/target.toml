@@ -1,0 +1,12 @@
+company = "nudge"
+organization = "engineering"
+team = "sre"
+project = "prometheus"
+source = "https://github.com/prometheus/prometheus.git"
+commit = "8be3a9560fbdd18a94dedec4b747c35178177202"
+path = "mock/sre/prometheus"
+allowed_paths = ["config/testdata/first.rules"]
+data = ["config/testdata/first.rules"]
+runtime = "promtool 3.5.0"
+replay = ["promtool", "check", "rules", "config/testdata/first.rules"]
+check = ["promtool", "test", "rules", "cmd/promtool/testdata/unittest.yml"]

@@ -1,0 +1,12 @@
+.DS_Store
+.nudge-tools/
+__pycache__/
+.venv/
+.nudge/
+*.egg-info/
+build/
+mock/backend/flask/
+/target/
+/mock/sre/prometheus/
+.pytest_cache/
+.nudge-pilot-keys/

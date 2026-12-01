@@ -1,0 +1,13 @@
+team = "backend"
+project = "flask"
+source = "https://github.com/pallets/flask.git"
+commit = "2c1b30d0503cfb064f1cb252e6614a06915a362a"
+path = "mock/backend/flask"
+allowed_paths = ["examples/tutorial/flaskr/blog.py"]
+data = ["examples/tutorial/tests/data.sql"]
+runtime = "CPython 3.11, Flask 3.1.2, pytest 8.4.2"
+replay = ["python", "-m", "pytest", "-q", "examples/tutorial/tests/test_blog.py::test_index"]
+check = ["python", "-m", "pytest", "-q", "examples/tutorial/tests"]
+company = "nudge"
+organization = "engineering"
+python_path = "examples/tutorial"
