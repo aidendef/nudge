@@ -81,7 +81,7 @@ def main():
         rendered = folder / "report.html"
         subprocess.run(["cargo", "run", "--quiet", "--locked", "--bin", "nudge-report",
                         "--", str(rendered)], cwd=ROOT,
-                       input=json.dumps(report), text=True, check=True)
+                       input=json.dumps(report), text=True, stdout=subprocess.DEVNULL, check=True)
 
         case_dir = Path(__file__).parent
         script = (case_dir / "copy-summary.js").read_text()
@@ -100,6 +100,7 @@ def main():
         html = html.replace("</main>", f"{summary}{invitation}</main><script>{script}</script>")
         with args.output.open("x", encoding="utf-8") as output:
             output.write(html)
+        print(args.output.resolve())
 
 
 if __name__ == "__main__":
