@@ -1,7 +1,25 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Can a second investigation overwrite the first report? · Nudge</title><style>
-*{box-sizing:border-box}body{margin:0 auto;padding:24px 22px 48px;max-width:820px;background:#fafbf8;color:#21382e;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
-header{border-bottom:2px solid #276448;padding-bottom:16px}h1{font-size:clamp(26px,4.5vw,38px);line-height:1.15;margin:.35em 0 0}h2{font-size:1.2em;margin:1.2em 0 .25em}ul,dl{margin:.35em 0}h3{margin:.25em 0}article{border-top:1px solid #bacabc;padding:12px 0;break-inside:avoid}dt{font-weight:650;margin-top:.8em}dd{margin:0;white-space:pre-wrap}@media print{body{max-width:none;background:white;padding:0}}
-</style></head><body><header><b>Nudge</b><h1>Can a second investigation overwrite the first report?</h1></header><main><h2>Reviewed assets</h2><ul><li>nudge @ dc5b79d · src/bin/nudge-report.rs</li></ul><h2>Findings</h2><article><h3>Reject the one-line change. It replaces the first review.</h3><dl><dt>Evidence</dt><dd>Second save: the shipped CLI exited 1 and preserved the original bytes. The candidate exited 0 and replaced them.</dd><dt>Next step</dt><dd>Keep persist_noclobber. Give the second report a new filename.</dd><dt>Verification</dt><dd>Ran both binaries with two distinct investigation titles and the same output filename. Compared the bytes after each save.</dd></dl></article></main></body></html>
+<title>Two reviews. One filename. Which survives? · Nudge</title><style>
+:root{color-scheme:light;--paper:#fbf9f2;--ink:#1d312b;--rule:#c8cfc3;--green:#185a45}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header{background:#19392f;color:#faf7ea;border-bottom:5px solid #b7d984}
+.wrap,main{max-width:1050px;margin:auto;padding:0 clamp(18px,5vw,64px)}
+header .wrap{padding-top:16px;padding-bottom:26px}
+.mast{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #537466;padding-bottom:10px}
+.mast b{font:italic bold 26px/1 Georgia,serif;letter-spacing:-1.5px}.mast span,dt,aside h2,details summary{font:600 13px/1.4 system-ui,sans-serif;letter-spacing:.025em}
+h1{font:500 clamp(32px,5vw,62px)/1.04 Georgia,serif;max-width:23ch;letter-spacing:-.035em;text-wrap:balance;margin:20px 0 0}
+main{padding-top:22px;padding-bottom:42px}article{padding:0 0 18px;margin-bottom:18px;border-bottom:1px solid var(--rule)}
+h2{margin:0}.observation{font-size:clamp(20px,2.3vw,29px);line-height:1.2;letter-spacing:-.025em;margin:0 0 14px}
+dl{margin:0;display:grid;grid-template-columns:3fr 2fr;gap:12px 26px}
+dt{color:var(--green);margin-bottom:4px}dd{margin:0;white-space:pre-wrap}dl div{min-width:0}
+.action{border-left:3px solid #81a45a;padding-left:14px}
+details{margin-top:14px}summary{cursor:pointer;color:var(--green);width:fit-content}summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}details p{white-space:pre-wrap}
+aside h2{color:var(--green)}aside ul{padding:0;list-style:none;margin:6px 0;font:14px/1.6 ui-monospace,monospace}
+@media(max-width:600px){header .wrap{padding-bottom:16px}h1{margin-top:14px}main{padding-top:16px}dl{grid-template-columns:1fr}.action{padding-left:10px}}
+@media print{header{background:white;color:var(--ink)}.wrap,main{padding-left:0;padding-right:0}article{break-inside:avoid}details::details-content{display:contents}details p{display:block}}
+
+</style></head><body><header><div class="wrap"><div class="mast"><b>Nudge</b><span>Findings</span></div><h1>Two reviews. One filename. Which survives?</h1></div></header><main><article><h2 class="observation">Reject the change that erases the first review.</h2><dl><div><dt>Evidence</dt><dd>Shipped CLI · exit 1 · Original preserved
+One-line change · exit 0 · Original overwritten</dd></div><div class="action"><dt>Next step</dt><dd>Keep persist_noclobber. Give the second report a new filename.</dd></div></dl><details open><summary>Verification</summary><p>Ran both binaries with two distinct investigation titles and the same output filename. Compared the bytes after each save.</p></details></article><aside><h2>Reviewed assets</h2><ul><li>nudge @ dc5b79d · src/bin/nudge-report.rs</li></ul></aside></main></body></html>

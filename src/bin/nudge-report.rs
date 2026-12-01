@@ -70,14 +70,10 @@ fn render(report: Report) -> Result<String, &'static str> {
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>{title} · Nudge</title><style>
-*{{box-sizing:border-box}}body{{margin:0 auto;padding:24px 22px 48px;max-width:820px;background:#fafbf8;color:#21382e;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}}
-header{{border-bottom:2px solid #276448;padding-bottom:16px}}h1{{font-size:clamp(26px,4.5vw,38px);line-height:1.15;margin:.35em 0 0}}h2{{font-size:1.2em;margin:1.2em 0 .25em}}ul,dl{{margin:.35em 0}}h3{{margin:.25em 0}}article{{border-top:1px solid #bacabc;padding:12px 0;break-inside:avoid}}dt{{font-weight:650;margin-top:.8em}}dd{{margin:0;white-space:pre-wrap}}@media print{{body{{max-width:none;background:white;padding:0}}}}
-</style></head><body><header><b>Nudge</b><h1>{title}</h1></header><main><h2>{assets}</h2><ul>"#
+{css}
+</style></head><body><header><div class="wrap"><div class="mast"><b>Nudge</b><span>{findings}</span></div><h1>{title}</h1></div></header><main>"#,
+        css = include_str!("report.css")
     );
-    for asset in report.assets {
-        html.push_str(&format!("<li>{}</li>", escape(&asset)));
-    }
-    html.push_str(&format!("</ul><h2>{findings}</h2>"));
     for f in report.findings {
         if [&f.observation, &f.evidence, &f.next_step]
             .iter()
@@ -90,10 +86,16 @@ header{{border-bottom:2px solid #276448;padding-bottom:16px}}h1{{font-size:clamp
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or(unverified);
-        html.push_str(&format!("<article><h3>{}</h3><dl><dt>{evidence}</dt><dd>{}</dd><dt>{next_step}</dt><dd>{}</dd><dt>{verification}</dt><dd>{}</dd></dl></article>",
-            escape(&f.observation),escape(&f.evidence),escape(&f.next_step),escape(verified)));
+        html.push_str(&format!(
+            r#"<article><h2 class="observation">{}</h2><dl><div><dt>{evidence}</dt><dd>{}</dd></div><div class="action"><dt>{next_step}</dt><dd>{}</dd></div></dl><details open><summary>{verification}</summary><p>{}</p></details></article>"#,
+            escape(&f.observation), escape(&f.evidence), escape(&f.next_step), escape(verified)
+        ));
     }
-    html.push_str("</main></body></html>\n");
+    html.push_str(&format!("<aside><h2>{assets}</h2><ul>"));
+    for asset in report.assets {
+        html.push_str(&format!("<li>{}</li>", escape(&asset)));
+    }
+    html.push_str("</ul></aside></main></body></html>\n");
     Ok(html)
 }
 

@@ -53,10 +53,10 @@ def main():
         print(f"Candidate exit={candidate[0]}  original preserved={candidate[1]}")
         if baseline != (1, True) or candidate != (0, False):
             raise RuntimeError("Unexpected result. Inspect both runs before publishing.")
-        report = {"language": "en", "title": "Can a second investigation overwrite the first report?",
+        report = {"language": "en", "title": "Two reviews. One filename. Which survives?",
                   "assets": [f"nudge @ {REVISION[:7]} · {SOURCE}"],
-                  "findings": [{"observation": "Reject the one-line change. It replaces the first review.",
-                    "evidence": f"Second save: the shipped CLI exited {baseline[0]} and preserved the original bytes. The candidate exited {candidate[0]} and replaced them.",
+                  "findings": [{"observation": "Reject the change that erases the first review.",
+                    "evidence": f"Shipped CLI · exit {baseline[0]} · Original preserved\nOne-line change · exit {candidate[0]} · Original overwritten",
                     "verification": "Ran both binaries with two distinct investigation titles and the same output filename. Compared the bytes after each save.",
                     "next_step": "Keep persist_noclobber. Give the second report a new filename."}]}
         subprocess.run(["cargo", "run", "--quiet", "--locked", "--bin", "nudge-report",
