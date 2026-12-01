@@ -63,6 +63,11 @@ def main():
                         "--", str(args.output.resolve())], cwd=ROOT,
                        input=json.dumps(report), text=True, check=True)
 
+        # Only the published case includes the invitation to try it.
+        invitation = Path(__file__).with_name("try-it.html").read_text()
+        html = args.output.read_text()
+        args.output.write_text(html.replace("</main>", invitation + "</main>"))
+
 
 if __name__ == "__main__":
     main()

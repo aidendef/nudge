@@ -4,9 +4,23 @@ English · [한국어](README.ko.md)
 
 Ask Claude Code or Codex to investigate files you choose. Nudge turns the findings, evidence and next steps into one HTML file you can open offline or share with a colleague.
 
-[**Open a real report**](https://aidendef.github.io/nudge/) · [Reproduce the experiment](docs/cases/report-overwrite/README.md)
+Two reviews use the same filename. What will the second save do after this change?
 
-**Can a second investigation overwrite the first report?** We changed one line in Nudge, ran both binaries and compared the saved files. The candidate silently replaced the first review. The report shows the evidence behind the decision to reject that change.
+```diff
+- tmp.persist_noclobber(path)?;
++ tmp.persist(path)?;
+```
+
+Take 30 seconds: predict the result, reveal it, then look away and explain which change you would reject and why.
+
+<details>
+<summary>Reveal the measured result</summary>
+
+The candidate exits successfully and replaces the first report. We rejected it because the original bytes must survive. The baseline refuses the second save and preserves them.
+
+</details>
+
+[**Open a real report**](https://aidendef.github.io/nudge/) · [Reproduce the experiment](docs/cases/report-overwrite/README.md)
 
 **Noncommercial use.** Anyone may use and adapt Nudge for noncommercial purposes. Commercial use, including internal work primarily for commercial advantage, requires separate permission from the rights holder. When sharing copies or adaptations, credit the project and identify changes. Third-party components retain their own licenses. [CC BY-NC 4.0](LICENSE)
 

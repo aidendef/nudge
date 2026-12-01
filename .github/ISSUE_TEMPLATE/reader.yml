@@ -1,0 +1,22 @@
+name: Reader feedback / 동료 읽기
+description: Use after independently reading a colleague's report.
+title: "Reader feedback / 동료 읽기"
+body:
+  - type: input
+    id: trial
+    attributes: {label: "First-use issue number"}
+    validations: {required: true}
+  - type: dropdown
+    id: independent
+    attributes:
+      label: Did you receive only the HTML before reading?
+      options: ["Yes", "I received extra context"]
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes: {label: "In your own words, what evidence did you find and where?", description: "Public responses only. Summarize without names, source code or private paths."}
+    validations: {required: true}
+  - type: textarea
+    id: action
+    attributes: {label: "What would you do next, and why?"}
+    validations: {required: true}

@@ -4,9 +4,23 @@
 
 Claude Code나 Codex에서 회사 자산을 선택하고 개선할 점을 조사하면, Nudge가 근거와 다음 행동을 **HTML 파일 하나**로 정리합니다. 보고서를 받는 사람은 브라우저만 있으면 됩니다.
 
-[**실제 보고서 열기**](https://aidendef.github.io/nudge/) · [동일한 실험 재현하기](docs/cases/report-overwrite/README.md)
+두 조사가 같은 파일명을 씁니다. 이 한 줄을 바꾸면 두 번째 저장에서 어떤 일이 생길까요?
 
-공개 사례에서는 같은 파일명으로 두 번째 조사를 저장했습니다. 기존 보고서를 덮어쓰게 만드는 한 줄 변경을 실행하고, 파일 내용이 바뀐 것을 확인해 변경을 기각했습니다.
+```diff
+- tmp.persist_noclobber(path)?;
++ tmp.persist(path)?;
+```
+
+30초 동안 결과를 예상하고 정답을 펼쳐 보세요. 화면을 닫은 뒤 어떤 변경을 왜 거절하는지 자기 말로 설명해 보세요.
+
+<details>
+<summary>실측 결과 펼치기</summary>
+
+후보는 성공 코드로 종료하면서 첫 보고서를 덮어썼습니다. 원본을 보존해야 하므로 이 변경을 기각했습니다. 기존 버전은 두 번째 저장을 거절하고 원본을 보존했습니다.
+
+</details>
+
+[**실제 보고서 열기**](https://aidendef.github.io/nudge/) · [동일한 실험 재현하기](docs/cases/report-overwrite/README.md)
 
 > src/search와 tests/search만 살펴봐 줘. 검색이 느려지는 원인을 판단할 근거가 있는지 확인하고, 부족하면 무엇을 측정할지 제안해 줘. 결과는 search-review.html로 저장해 줘.
 
