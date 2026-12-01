@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RzCx6M3SKt2I483x44WggHMRpzWA3VWLIBlhQSncqqI='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Two reviews. One filename. Which survives? · Nudge</title><style>
 :root{color-scheme:light;--paper:#fbf9f2;--ink:#1d312b;--rule:#c8cfc3;--green:#185a45}
 *{box-sizing:border-box}
@@ -21,10 +21,34 @@ aside h2{color:var(--green)}aside ul{padding:0;list-style:none;margin:6px 0;font
 @media(max-width:600px){header .wrap{padding-bottom:16px}h1{margin-top:14px}main{padding-top:16px}dl{grid-template-columns:1fr}.action{padding-left:10px}}
 @media print{header{background:white;color:var(--ink)}.wrap,main{padding-left:0;padding-right:0}article{break-inside:avoid}details::details-content{display:contents}details p{display:block}}
 
-</style></head><body><header><div class="wrap"><div class="mast"><b>Nudge</b><span>Findings</span></div><h1>Two reviews. One filename. Which survives?</h1></div></header><main><article><h2 class="observation">Reject the change that erases the first review.</h2><dl><div><dt>Evidence</dt><dd>Shipped CLI · exit 1 · Original preserved
-One-line change · exit 0 · Original overwritten</dd></div><div class="action"><dt>Next step</dt><dd>Keep persist_noclobber. Give the second report a new filename.</dd></div></dl><details open><summary>Verification</summary><p>Ran both binaries with two distinct investigation titles and the same output filename. Compared the bytes after each save.</p></details></article><aside><h2>Reviewed assets</h2><ul><li>nudge @ dc5b79d · src/bin/nudge-report.rs</li></ul></aside><section aria-labelledby="try-it" class="trial"><h2 id="try-it">Try one question in your project</h2>
+</style></head><body><header><div class="wrap"><div class="mast"><b>Nudge</b><span>Findings</span></div><h1>Two reviews. One filename. Which survives?</h1></div></header><main><article><h2 class="observation">Reject the change that erases the first review.</h2><dl><div><dt>Evidence</dt><dd>Shipped CLI · exit 1 · Preserved
+One-line change · exit 0 · Overwritten</dd><dd><a href="https://github.com/aidendef/nudge/blob/8a1d6e95c1f30ca4a28846da3ecb5d77f2893ad7/docs/cases/report-overwrite/README.md">Reproduce this result</a></dd></div><div class="action"><dt>Next step</dt><dd>Keep persist_noclobber. Give the second report a new filename.</dd></div></dl><details open><summary>Verification</summary><p>Ran both binaries with two distinct investigation titles and the same output filename. Compared the bytes after each save.</p></details></article><aside><h2>Reviewed assets</h2><ul><li>nudge @ dc5b79d · src/bin/nudge-report.rs</li></ul></aside><section aria-labelledby="pr-heading"><h2 id="pr-heading">PR summary</h2>
+<p><label for="pr-markdown">Markdown for a pull request</label></p>
+<textarea id="pr-markdown" readonly rows="8" style="width:100%;box-sizing:border-box">**Reject the change that erases the first review.**
+
+| Second save | Exit code | First report |
+| --- | ---: | --- |
+| Shipped CLI | 1 | Preserved |
+| One-line change | 0 | Overwritten |
+
+[Reproduce this result](https://github.com/aidendef/nudge/blob/8a1d6e95c1f30ca4a28846da3ecb5d77f2893ad7/docs/cases/report-overwrite/README.md)</textarea>
+<button id="copy-summary" hidden>Copy Markdown</button> <span role="status" id="copy-status"></span></section><section aria-labelledby="try-it" class="trial"><h2 id="try-it">Try one question in your project</h2>
 <blockquote>In [your file or folder], could the latest change silently overwrite data? Show the test or observation that supports your answer, then save the investigation as review.html.</blockquote>
 <p>Choose a file and a question that matter to you. Use a noncommercial project, start the timer before installation and stop when you open your first report.</p>
 <p><a href="https://github.com/aidendef/nudge#try-it-in-your-project">Install for Claude Code or Codex</a> · <a href="https://github.com/aidendef/nudge/issues/new?template=first-use.yml">Record your first attempt</a></p>
 </section>
-</main></body></html>
+</main><script>const field = document.getElementById("pr-markdown");
+const button = document.getElementById("copy-summary");
+const status = document.getElementById("copy-status");
+button.hidden = false;
+button.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(field.value);
+    status.textContent = "Copied.";
+  } catch {
+    field.focus();
+    field.select();
+    status.textContent = "Markdown selected. Use your device’s copy command.";
+  }
+});
+</script></body></html>

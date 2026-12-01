@@ -18,3 +18,19 @@ def test_html_report(tmp_path):
     assert all(text in html for text in ("src/search", "&lt;sample&gt;", "측정 기록", "미검증", "재측정"))
     assert subprocess.run(command, input=payload, text=True, cwd=root).returncode != 0
     assert output.read_text() == html
+
+
+def test_free_text_verification_is_preserved_per_finding(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    output = tmp_path / "interview.html"
+    finding = {"observation": "Interview", "evidence": "Someone recalled a delay.",
+               "next_step": "Collect a trace."}
+    report = {"language": "en", "title": "Follow-up", "assets": ["interview"],
+              "findings": [finding, dict(finding, verification="  "),
+                           dict(finding, verification="Replay inconclusive: A < B")]}
+    subprocess.run(["cargo", "run", "--quiet", "--locked", "--bin", "nudge-report",
+                    "--", str(output)], input=json.dumps(report), text=True, check=True, cwd=root)
+    html = output.read_text()
+    assert html.count("<p>Unverified</p>") == 2
+    assert "<p>Replay inconclusive: A &lt; B</p>" in html
+    assert "<table" not in html and "Copy Markdown" not in html
