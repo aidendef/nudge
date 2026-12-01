@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 
-helper = Path(__file__).resolve().parents[1] / ".agents/skills/nudge/scripts/public_pr.py"
+helper = Path(__file__).resolve().parents[1] / ".agents/skills/nudge/scripts/public_github.py"
 spec = importlib.util.spec_from_file_location("public_pr", helper)
 public_pr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(public_pr)
@@ -47,6 +47,15 @@ def test_snapshot_uses_the_pr_merge_base(tmp_path, monkeypatch):
     assert (snapshot["base"], snapshot["merge_base"], snapshot["head"]) == (base, ancestor, head)
     patch = (folder / "changes.patch").read_text()
     assert "-before\n+after" in patch and "other" not in patch
+
+    repo_url = "https://github.com/example/project"
+    responses.update({"example/project": {"html_url": repo_url, "default_branch": "main"},
+                      "example/project/commits/main": {"sha": base}})
+    repo_folder = public_pr.prepare(repo_url)
+    assert json.loads((repo_folder / "repo.json").read_text())["head"] == base
+    assert (repo_folder / "source/other").read_text() == "unrelated base change\n"
+    assert subprocess.check_output(["git", "-C", repo_folder / "source", "rev-parse", "HEAD"],
+                                   text=True).strip() == base
 
 
 @pytest.mark.parametrize("url", ["https://example.org/a/b/pull/2", "https://github.com/a/../pull/1",
