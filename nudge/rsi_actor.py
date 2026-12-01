@@ -40,6 +40,9 @@ def main():
     req = Request(url, json.dumps(payload).encode(), headers=headers, method="POST")
     with build_opener(NoRedirect).open(req, timeout=120) as response:
         result = json.load(response)
+    if result.get("model") != task["model"]:
+        print("model_version_unverified", file=sys.stderr)
+        raise SystemExit(65)
     print(json.dumps(validate(json.loads(result["choices"][0]["message"]["content"]))))
 
 

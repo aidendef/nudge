@@ -51,7 +51,7 @@ def completion(content):
     """A chat completion whose message content is the given text (or JSON-encoded value)."""
     text = content if isinstance(content, str) else json.dumps(content)
     return 200, {"Content-Type": "application/json"}, json.dumps(
-        {"choices": [{"message": {"role": "assistant", "content": text}}]}).encode()
+        {"model": TASK["model"], "choices": [{"message": {"role": "assistant", "content": text}}]}).encode()
 
 
 def run_actor(url, tmp_path, token=None, task=TASK, extra_env=None):
@@ -237,3 +237,14 @@ def test_evaluator_metadata_never_reaches_model(endpoint, tmp_path):
     assert result.returncode != 0
     assert not endpoint.seen
     assert (sentinel in result.stdout + result.stderr) is False
+
+@pytest.mark.parametrize("actual_model", [None, "another-version"])
+def test_provider_must_confirm_pinned_model(endpoint, tmp_path, actual_model):
+    response = {"choices": [{"message": {"content": '{"decision":"accept"}'}}]}
+    if actual_model:
+        response["model"] = actual_model
+    endpoint.respond = lambda path: (200, {}, json.dumps(response).encode())
+    result = run_actor(endpoint.url, tmp_path)
+    assert result.returncode == 65
+    assert result.stdout == ""
+    assert result.stderr.strip() == "model_version_unverified"

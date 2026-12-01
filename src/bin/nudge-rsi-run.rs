@@ -201,6 +201,9 @@ fn run() -> Result<()> {
                 deadline,
                 true,
             )?;
+            if code == 65 {
+                return Err("model_version_unverified".into());
+            }
             if code != 0 {
                 return Err("actor_failed".into());
             }
