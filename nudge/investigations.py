@@ -203,7 +203,7 @@ def propose_strategy(number):
             abort(409, "검토자가 평가 묶음을 먼저 봉인해야 합니다.")
         if not db.execute(
             "SELECT 1 FROM strategy_development_runs WHERE note=? AND investigation=? AND strategy=? "
-            "AND status='completed' AND decision != expected", (source, number, parent["id"]),
+            "AND status='completed' AND decision IN ('accept','reject') AND decision != expected", (source, number, parent["id"]),
         ).fetchone():
             abort(400, "현재 전략이 오판한 개발용 실행 근거가 필요합니다.")
         existing = db.execute(

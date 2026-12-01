@@ -100,7 +100,7 @@ fn score(input: Comparison) -> Result<Value, Box<dyn Error>> {
                 if run.status != "completed"
                     || run.elapsed_ms > input.max_ms
                     || run.checks.len() > input.max_checks
-                    || run.decision.is_none()
+                    || matches!(run.decision, None | Some(Decision::Hold))
                     || run.decision != runs[0].decision
                 {
                     usable = false;
@@ -212,6 +212,18 @@ mod tests {
         let result = score(data).unwrap();
         assert_eq!(result["recommendation"], "hold");
         assert_eq!(result["recovered_regressions"], 1);
+    }
+
+    #[test]
+    fn inconclusive_baseline_is_separate_from_recovering_a_wrong_verdict() {
+        let mut data = comparison();
+        for run in &mut data.cases[0].parent {
+            run.decision = Some(Decision::Hold);
+        }
+        let result = score(data).unwrap();
+        assert_eq!(result["recommendation"], "hold");
+        assert_eq!(result["recovered_regressions"], 0);
+        assert_eq!(result["cases"][0]["usable"], false);
     }
 
     #[test]
